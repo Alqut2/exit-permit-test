@@ -236,6 +236,14 @@ async function openApprovals() {
 
 /* ---------- عرض الطلبات ---------- */
 
+function inboxCardHtml(r) {
+  return `
+    <div class="req-card compact" data-id="${r.id}">
+      <span class="who">طلب خروج من ${escapeHtml(r.requester.name)}</span>
+      <span class="chev">‹</span>
+    </div>`;
+}
+
 function cardHtml(r) {
   return `
     <div class="req-card" data-id="${r.id}">
@@ -268,7 +276,7 @@ async function loadList() {
   const sentBox = document.getElementById('sent-list');
 
   inboxBox.innerHTML = inbox.length
-    ? inbox.map(cardHtml).join('')
+    ? inbox.map(inboxCardHtml).join('')
     : '<p class="empty small">مفيش طلبات مستنية موافقتك دلوقتي.</p>';
 
   sentBox.innerHTML = sent.length
@@ -287,18 +295,26 @@ async function loadList() {
 
 /* ---------- تفاصيل / موافقة ---------- */
 
+function permitInfoHtml(req) {
+  const p = req.permit || {};
+  const date = (p.dd || p.mm) ? (p.dd || '..') + ' / ' + (p.mm || '..') + ' / 2027' : '';
+  const rows = [
+    ['اليوم', p.day],
+    ['التاريخ', date],
+    ['السبب', p.reason],
+    ['وقت الخروج', p.fromTime],
+    ['وقت الرجوع', p.toTime]
+  ].filter((r) => r[1]);
+  return rows.map(([k, v]) => `
+    <div class="info-row">
+      <span class="info-key">${k}</span>
+      <span class="info-val">${escapeHtml(v)}</span>
+    </div>`).join('');
+}
+
 function collect() {
   return {
-    approver: { name: document.getElementById('d-name').value, signature: apprPad.toDataURL() },
-    permit: {
-      day: document.getElementById('d-day').value,
-      dd: document.getElementById('d-dd').value,
-      mm: document.getElementById('d-mm').value,
-      year: '2027',
-      fromTime: document.getElementById('d-from').value,
-      toTime: document.getElementById('d-to').value,
-      reason: document.getElementById('d-reason').value
-    }
+    approver: { name: document.getElementById('d-name').value, signature: apprPad.toDataURL() }
   };
 }
 
@@ -312,9 +328,7 @@ function schedulePreview() {
       approver: document.getElementById('approve-card').classList.contains('hidden')
         ? current.approver
         : collect().approver,
-      permit: document.getElementById('approve-card').classList.contains('hidden')
-        ? current.permit
-        : collect().permit
+      permit: current.permit
     };
     await Contract.drawContract(document.getElementById('contract-canvas'), data, { sealed: current.status === 'approved' });
   }, 220);
@@ -338,14 +352,8 @@ async function openDetail(req) {
   document.getElementById('download-row').classList.toggle('hidden', !sealed);
 
   if (canApprove) {
-    document.getElementById('d-who').textContent = versionText(req) + ' — ' + req.requester.name + ' بعت الطلب، ودورك انت توافق وتختم.';
-    document.getElementById('d-summary').innerHTML = summaryHtml(req);
-    document.getElementById('d-day').value = req.permit.day || '';
-    document.getElementById('d-dd').value = req.permit.dd || '';
-    document.getElementById('d-mm').value = req.permit.mm || '';
-    document.getElementById('d-from').value = req.permit.fromTime || '';
-    document.getElementById('d-reason').value = req.permit.reason || '';
-    document.getElementById('d-to').value = req.permit.toTime || '';
+    document.getElementById('d-who').textContent = versionText(req) + ' — دورك انت توافق وتختم.';
+    document.getElementById('d-info').innerHTML = permitInfoHtml(req);
     document.getElementById('d-name').value = names()[m];
     document.getElementById('d-name-label').textContent = 'اسمك انت (الموقّع)';
     apprPad.clear();
@@ -438,9 +446,6 @@ document.addEventListener('DOMContentLoaded', () => {
     schedulePreview();
   });
 
-  ['d-day', 'd-dd', 'd-mm', 'd-from', 'd-reason', 'd-to'].forEach((f) => {
-    document.getElementById(f).addEventListener('input', schedulePreview);
-  });
   window.addEventListener('mouseup', schedulePreview);
   window.addEventListener('touchend', schedulePreview);
 
