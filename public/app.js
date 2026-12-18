@@ -329,6 +329,8 @@ async function openDetail(req) {
       ? 'مستني موافقة ' + names()[other(m)] + '. الصفحة بتتحدّث لوحدها.'
       : 'الطلب لسه بانتظار موافقة ' + names()[other(req.requester.party)] + '.';
     document.getElementById('st-note').textContent = note;
+    document.getElementById('history-wrap').classList.toggle('hidden', !isMine);
+    if (isMine) renderHistory(req.id);
   }
 
   showScreen('detail-screen');
@@ -352,6 +354,35 @@ function startPolling() {
 }
 function stopPolling() {
   if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+}
+
+async function renderHistory(activeId) {
+  const box = document.getElementById('history-list');
+  try {
+    const res = await fetch('/api/requests');
+    const all = await res.json();
+    const list = all.filter((r) => r.requester.party === me());
+    if (!list.length) {
+      box.innerHTML = '<p class="empty small">مفيش طلبات.</p>';
+      return;
+    }
+    box.innerHTML = list.map((r) => `
+      <div class="history-row${r.id === activeId ? ' active' : ''}" data-id="${r.id}">
+        <div class="history-main">
+          <span class="history-what">${escapeHtml(r.permit.reason || '')}</span>
+          <span class="history-meta">${timeAgo(r.createdAt)}${r.permit.day ? ' • ' + escapeHtml(r.permit.day) : ''} • <span dir="ltr">#${r.id}</span></span>
+        </div>
+        ${pillFor(r.status)}
+      </div>`).join('');
+    box.querySelectorAll('.history-row').forEach((el) => {
+      el.addEventListener('click', async () => {
+        const r2 = await fetch('/api/requests/' + el.dataset.id);
+        if (r2.ok) openDetail(await r2.json());
+      });
+    });
+  } catch (e) {
+    box.innerHTML = '<p class="empty small">مش قادر أجيب الطلبات.</p>';
+  }
 }
 
 function backFromDetail() {

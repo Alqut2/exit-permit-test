@@ -620,3 +620,76 @@ footer {
   border-radius: 14px;
   border: 1px dashed var(--pink-line);
 }
+
+/* ---------- سجل الطلبات (زي الشات) ---------- */
+.history {
+  margin: 6px 0 14px;
+  background: #fff8fa;
+  border: 1px dashed var(--pink-line);
+  border-radius: 14px;
+  padding: 10px;
+}
+
+.history-title {
+  color: var(--pink-deep);
+  font-size: 0.85rem;
+  font-weight: 900;
+  margin-bottom: 8px;
+  text-align: right;
+}
+
+.history-list {
+  max-height: 240px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-left: 2px;
+}
+
+.history-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  background: #fff;
+  border: 1px solid #ffe0e6;
+  border-radius: 12px;
+  padding: 9px 12px;
+  cursor: pointer;
+  transition: border-color 0.15s, transform 0.15s;
+}
+
+.history-row:hover {
+  border-color: var(--pink);
+  transform: translateX(-2px);
+}
+
+.history-row.active {
+  border-color: var(--pink);
+  box-shadow: 0 4px 10px rgba(255, 77, 109, 0.14);
+}
+
+.history-main {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  text-align: right;
+  min-width: 0;
+}
+
+.history-what {
+  color: #7b6a70;
+  font-size: 0.85rem;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 240px;
+}
+
+.history-meta {
+  color: #bda2ab;
+  font-size: 0.72rem;
+  font-weight: 600;
+}
