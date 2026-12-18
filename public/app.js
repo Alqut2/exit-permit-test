@@ -1,16 +1,69 @@
-// تصريح خروج من المنزل — صفحة واحدة لكل حاجة
-const LAST_KEY = 'exit-permit:mine';
+// تصريح خروج من المنزل — صفحة واحدة لكل حاجة، بطرفين (أنا / الطرف التاني)
+const K_PARTY = 'exit-permit:party';      // 'a' | 'b'
+const K_NAMES = 'exit-permit:names';      // {a, b}
+const K_MINE = 'exit-permit:mine';        // آخر أرقام الطلبات على الجهاز
+
+const DEFAULT_NAMES = { a: 'عبد الله', b: 'سلمى' };
+
 let reqPad = null;
 let apprPad = null;
-let currentVersion = 'A';
 let current = null;
 let previewTimer = null;
 let listTimer = null;
 
+/* ---------- هوية الطرف ---------- */
+
+function names() {
+  try {
+    const n = JSON.parse(localStorage.getItem(K_NAMES) || 'null');
+    return { a: (n && n.a) || DEFAULT_NAMES.a, b: (n && n.b) || DEFAULT_NAMES.b };
+  } catch (e) {
+    return { a: DEFAULT_NAMES.a, b: DEFAULT_NAMES.b };
+  }
+}
+
+function me() {
+  return localStorage.getItem(K_PARTY) === 'b' ? 'b' : 'a';
+}
+
+function other(p) {
+  return p === 'b' ? 'a' : 'b';
+}
+
+function myName() {
+  return names()[me()];
+}
+
+function renderWho() {
+  const m = me();
+  const n = names();
+  document.getElementById('who-name').textContent = n[m];
+  document.getElementById('home-sub').textContent =
+    'انت ' + n[m] + ' — والطرف التاني ' + n[other(m)] + '.';
+}
+
+function toggleWho() {
+  localStorage.setItem(K_PARTY, other(me()));
+  renderWho();
+  if (!document.getElementById('list-screen').classList.contains('hidden')) loadList();
+  if (current) openDetail(current);
+}
+
+function editNames() {
+  const n = names();
+  const a = prompt('اسم الطرف الأول:', n.a);
+  if (a === null) return;
+  const b = prompt('اسم الطرف التاني:', n.b);
+  if (b === null) return;
+  localStorage.setItem(K_NAMES, JSON.stringify({ a: (a || n.a).trim() || n.a, b: (b || n.b).trim() || n.b }));
+  renderWho();
+  if (!document.getElementById('list-screen').classList.contains('hidden')) loadList();
+}
+
 /* ---------- أدوات ---------- */
 
 function showScreen(id) {
-  ['home-screen', 'gender-screen', 'form-screen', 'sent-screen', 'check-screen', 'list-screen', 'detail-screen']
+  ['home-screen', 'form-screen', 'sent-screen', 'check-screen', 'list-screen', 'detail-screen']
     .forEach((s) => {
       const el = document.getElementById(s);
       if (el) el.classList.toggle('hidden', s !== id);
@@ -41,40 +94,44 @@ function timeAgo(iso) {
   return Math.floor(diff / 86400) + ' يوم';
 }
 
-function whoText(req) {
+function versionText(req) {
   return req.version === 'B'
-    ? 'هو اللي خارج — وهي اللي بتوافق وتختم'
-    : 'هي اللي خارجة — وهو اللي بيوافق ويختم';
+    ? 'تصريح خروج صديقي — هو اللي خارج'
+    : 'تصريح خروج صديقتي — هي اللي خارجة';
+}
+
+function summaryHtml(req) {
+  const p = req.permit || {};
+  const bits = [];
+  if (p.day) bits.push('يوم ' + escapeHtml(p.day));
+  if (p.dd || p.mm) bits.push((p.dd || '..') + ' / ' + (p.mm || '..'));
+  if (p.fromTime) bits.push('الساعة ' + escapeHtml(p.fromTime));
+  if (p.toTime) bits.push('لحد ' + escapeHtml(p.toTime));
+  return (bits.length ? bits.join(' • ') + '<br>' : '') +
+    '<b>' + escapeHtml(req.requester.name) + '</b> ' + (req.version === 'B' ? 'خارج' : 'خارجة') +
+    ' — <b>السبب:</b> ' + escapeHtml(p.reason || '');
 }
 
 function mine() {
-  try { return JSON.parse(localStorage.getItem(LAST_KEY) || '[]'); } catch (e) { return []; }
+  try { return JSON.parse(localStorage.getItem(K_MINE) || '[]'); } catch (e) { return []; }
 }
 
 function addMine(id) {
   const list = mine().filter((x) => x !== id);
   list.unshift(id);
-  localStorage.setItem(LAST_KEY, JSON.stringify(list.slice(0, 8)));
+  localStorage.setItem(K_MINE, JSON.stringify(list.slice(0, 10)));
 }
 
 /* ---------- إرسال طلب ---------- */
 
 function startRequest() {
-  showScreen('gender-screen');
-}
-
-function chooseGender(gender) {
-  currentVersion = gender === 'male' ? 'B' : 'A';
-  document.getElementById('form-title').textContent =
-    currentVersion === 'B' ? 'تصريح خروج صديقي' : 'تصريح خروج صديقتي';
-  document.getElementById('form-sub').textContent =
-    currentVersion === 'B'
-      ? 'هو اللي خارج — وهي اللي هتوافق وتختم'
-      : 'هي اللي خارجة — وهو اللي هيوافق ويختم';
-  document.getElementById('req-name').placeholder =
-    currentVersion === 'B' ? 'اسمه' : 'اسمها';
-  document.getElementById('reason').placeholder =
-    currentVersion === 'B' ? 'رايح فين وليه' : 'رايحة فين وليه';
+  const m = me();
+  document.getElementById('form-title').textContent = m === 'b' ? 'تصريح خروج صديقتي' : 'تصريح خروج صديقي';
+  document.getElementById('form-sub').textContent = m === 'b'
+    ? 'هي اللي خارجة — وهو اللي هيوافق ويختم'
+    : 'هو اللي خارج — وهي اللي هتوافق وتختم';
+  document.getElementById('req-name').value = names()[m];
+  document.getElementById('reason').placeholder = m === 'b' ? 'رايحة فين وليه' : 'رايح فين وليه';
   document.getElementById('form-error').style.display = 'none';
   showScreen('form-screen');
 }
@@ -126,22 +183,13 @@ async function runCheck() {
     err.style.display = 'block';
     return;
   }
-  const req = await res.json();
-  openDetail(req);
+  openDetail(await res.json());
 }
 
 /* ---------- عرض الطلبات ---------- */
 
-async function loadList() {
-  const res = await fetch('/api/requests');
-  const all = await res.json();
-  document.getElementById('count-pill').textContent = all.length + ' طلب';
-  const list = document.getElementById('list');
-  if (!all.length) {
-    list.innerHTML = '<div class="card narrow"><p class="empty">مفيش طلبات لسه.<br>أول طلب هيظهر هنا على طول.</p></div>';
-    return;
-  }
-  list.innerHTML = all.map((r) => `
+function cardHtml(r) {
+  return `
     <div class="req-card" data-id="${r.id}">
       <div class="top">
         <span class="who">${escapeHtml(r.requester.name)}</span>
@@ -154,11 +202,37 @@ async function loadList() {
         <span>${timeAgo(r.createdAt)}</span>
         ${r.permit.fromTime ? '<span>الساعة ' + escapeHtml(r.permit.fromTime) + '</span>' : ''}
       </div>
-    </div>`).join('');
-  list.querySelectorAll('.req-card').forEach((el) => {
-    el.addEventListener('click', async () => {
-      const res2 = await fetch('/api/requests/' + el.dataset.id);
-      if (res2.ok) openDetail(await res2.json());
+    </div>`;
+}
+
+async function loadList() {
+  const res = await fetch('/api/requests');
+  const all = await res.json();
+  const m = me();
+  const inbox = all.filter((r) => r.requester.party !== m && r.status === 'pending');
+  const sent = all.filter((r) => r.requester.party === m);
+
+  document.getElementById('count-pill').textContent = all.length + ' طلب';
+  document.getElementById('inbox-count').textContent = inbox.length;
+  document.getElementById('sent-count').textContent = sent.length;
+
+  const inboxBox = document.getElementById('inbox-list');
+  const sentBox = document.getElementById('sent-list');
+
+  inboxBox.innerHTML = inbox.length
+    ? inbox.map(cardHtml).join('')
+    : '<p class="empty small">مفيش طلبات مستنية موافقتك دلوقتي.</p>';
+
+  sentBox.innerHTML = sent.length
+    ? sent.map(cardHtml).join('')
+    : '<p class="empty small">انت ما بعتّش طلبات لسه.</p>';
+
+  [inboxBox, sentBox].forEach((box) => {
+    box.querySelectorAll('.req-card').forEach((el) => {
+      el.addEventListener('click', async () => {
+        const r2 = await fetch('/api/requests/' + el.dataset.id);
+        if (r2.ok) openDetail(await r2.json());
+      });
     });
   });
 }
@@ -167,7 +241,6 @@ async function loadList() {
 
 function collect() {
   return {
-    requester: { name: document.getElementById('d-req').value, signature: current.requester.signature },
     approver: { name: document.getElementById('d-name').value, signature: apprPad.toDataURL() },
     permit: {
       day: document.getElementById('d-day').value,
@@ -177,8 +250,7 @@ function collect() {
       fromTime: document.getElementById('d-from').value,
       toTime: document.getElementById('d-to').value,
       reason: document.getElementById('d-reason').value
-    },
-    version: current.version
+    }
   };
 }
 
@@ -186,46 +258,88 @@ function schedulePreview() {
   clearTimeout(previewTimer);
   previewTimer = setTimeout(async () => {
     if (!current) return;
-    const data = collect();
-    data.version = current.version;
+    const data = {
+      version: current.version,
+      requester: current.requester,
+      approver: document.getElementById('approve-card').classList.contains('hidden')
+        ? current.approver
+        : collect().approver,
+      permit: document.getElementById('approve-card').classList.contains('hidden')
+        ? current.permit
+        : collect().permit
+    };
     await Contract.drawContract(document.getElementById('contract-canvas'), data, { sealed: current.status === 'approved' });
   }, 220);
 }
 
 async function openDetail(req) {
   current = req;
+  const m = me();
   const sealed = req.status === 'approved';
+  const isMine = req.requester.party === m;
+  const canApprove = !isMine && req.status === 'pending';
 
-  document.getElementById('d-id').textContent = '#' + req.id;
-  document.getElementById('d-id').setAttribute('dir', 'ltr');
   document.getElementById('d-status-wrap').innerHTML = pillFor(req.status);
-  document.getElementById('d-who').textContent = whoText(req);
+  document.getElementById('d-id-approve').textContent = '#' + req.id;
 
-  document.getElementById('d-req').value = req.requester.name || '';
-  document.getElementById('d-day').value = req.permit.day || '';
-  document.getElementById('d-dd').value = req.permit.dd || '';
-  document.getElementById('d-mm').value = req.permit.mm || '';
-  document.getElementById('d-from').value = req.permit.fromTime || '';
-  document.getElementById('d-reason').value = req.permit.reason || '';
-  document.getElementById('d-to').value = req.permit.toTime || '';
-  document.getElementById('d-name').value = req.approver.name || '';
+  const approveCard = document.getElementById('approve-card');
+  const statusCard = document.getElementById('status-card');
+  approveCard.classList.toggle('hidden', !canApprove);
+  statusCard.classList.toggle('hidden', canApprove);
 
-  const approverLabel = document.getElementById('d-name').previousElementSibling;
-  approverLabel.textContent = req.version === 'B' ? 'اسمها (الموقّعة)' : 'اسمه (الموقّع)';
-  document.getElementById('d-name').placeholder = req.version === 'B' ? 'اسمها' : 'اسمه';
-
-  document.getElementById('approve-btn').disabled = sealed || req.status === 'rejected';
-  document.getElementById('reject-btn').disabled = sealed || req.status === 'rejected';
-  document.getElementById('approve-btn').textContent = sealed ? 'مختوم خلاص ✓' : 'اختم وابعت';
   document.getElementById('download-row').classList.toggle('hidden', !sealed);
 
-  apprPad.clear();
+  if (canApprove) {
+    document.getElementById('d-who').textContent = versionText(req) + ' — ' + req.requester.name + ' بعت الطلب، ودورك انت توافق وتختم.';
+    document.getElementById('d-summary').innerHTML = summaryHtml(req);
+    document.getElementById('d-day').value = req.permit.day || '';
+    document.getElementById('d-dd').value = req.permit.dd || '';
+    document.getElementById('d-mm').value = req.permit.mm || '';
+    document.getElementById('d-from').value = req.permit.fromTime || '';
+    document.getElementById('d-reason').value = req.permit.reason || '';
+    document.getElementById('d-to').value = req.permit.toTime || '';
+    document.getElementById('d-name').value = names()[m];
+    document.getElementById('d-name-label').textContent = 'اسمك انت (الموقّع)';
+    apprPad.clear();
+  } else {
+    document.getElementById('st-title').textContent = isMine ? 'طلبك' : 'الطلب';
+    document.getElementById('st-line').innerHTML = escapeHtml(versionText(req)) + ' — <span dir="ltr">#' + escapeHtml(req.id) + '</span>';
+    document.getElementById('st-summary').innerHTML = summaryHtml(req);
+    let note = '';
+    if (req.status === 'approved') note = 'تمت الموافقة والختم. الصورة تحت جاهزة للتنزيل.';
+    else if (req.status === 'rejected') note = 'الطلب اترفض. ' + (req.rejectNote || '');
+    else note = isMine
+      ? 'مستني موافقة ' + names()[other(m)] + '. الصفحة بتتحدّث لوحدها.'
+      : 'الطلب لسه بانتظار موافقة ' + names()[other(req.requester.party)] + '.';
+    document.getElementById('st-note').textContent = note;
+  }
+
   showScreen('detail-screen');
   await Contract.drawContract(document.getElementById('contract-canvas'), req, { sealed });
+
+  if (!sealed && !canApprove) startPolling();
+  else stopPolling();
+}
+
+let pollTimer = null;
+function startPolling() {
+  stopPolling();
+  pollTimer = setInterval(async () => {
+    if (!current) return stopPolling();
+    const res = await fetch('/api/requests/' + current.id);
+    if (res.ok) {
+      const fresh = await res.json();
+      if (fresh.status !== current.status) openDetail(fresh);
+    }
+  }, 5000);
+}
+function stopPolling() {
+  if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
 }
 
 function backFromDetail() {
   current = null;
+  stopPolling();
   showScreen('list-screen');
 }
 
@@ -235,13 +349,17 @@ document.addEventListener('DOMContentLoaded', () => {
   reqPad = SignaturePad(document.getElementById('req-sign'), document.getElementById('req-sign-hint'));
   apprPad = SignaturePad(document.getElementById('appr-sign'), document.getElementById('appr-sign-hint'));
 
+  renderWho();
+  document.getElementById('who-toggle').addEventListener('click', toggleWho);
+  document.getElementById('who-edit').addEventListener('click', editNames);
+
   document.getElementById('clear-req-sign').addEventListener('click', () => reqPad.clear());
   document.getElementById('clear-appr-sign').addEventListener('click', () => {
     apprPad.clear();
     schedulePreview();
   });
 
-  ['d-req', 'd-day', 'd-dd', 'd-mm', 'd-from', 'd-reason', 'd-to', 'd-name'].forEach((f) => {
+  ['d-day', 'd-dd', 'd-mm', 'd-from', 'd-reason', 'd-to'].forEach((f) => {
     document.getElementById(f).addEventListener('input', schedulePreview);
   });
   window.addEventListener('mouseup', schedulePreview);
@@ -264,7 +382,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     const payload = {
-      version: currentVersion,
+      party: me(),
       requester: {
         name: document.getElementById('req-name').value,
         signature: reqPad.toDataURL()
@@ -295,10 +413,7 @@ document.addEventListener('DOMContentLoaded', () => {
       addMine(data.id);
       document.getElementById('sent-id').textContent = data.id;
       document.getElementById('sent-hint').innerHTML =
-        (currentVersion === 'B'
-          ? 'هو اللي خارج، وهي اللي هتوافق وتختم.<br>'
-          : 'هي اللي خارجة، وهو اللي هيوافق ويختم.<br>') +
-        'ابعت الرقم ده للطرف التاني، أو افتح «عرض الطلبات» من أي جهاز.';
+        'دور ' + names()[other(me())] + ' دلوقتي: بدّل الطرف من فوق، أو ابعتله الرقم ' + data.id + '.';
       document.getElementById('sent-check-btn').onclick = () => openCheck(data.id);
       showScreen('sent-screen');
       document.getElementById('request-form').reset();
@@ -330,19 +445,14 @@ document.addEventListener('DOMContentLoaded', () => {
     btn.disabled = true;
     btn.textContent = 'بيتختم...';
     try {
-      const data = collect();
       const res = await fetch('/api/requests/' + encodeURIComponent(current.id) + '/approve', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(data)
+        body: JSON.stringify(collect())
       });
       const out = await res.json();
       if (!res.ok) throw new Error(out.error || 'حصلت مشكلة');
-      current = out.item;
-      document.getElementById('d-status-wrap').innerHTML = pillFor(current.status);
-      btn.textContent = 'مختوم خلاص ✓';
-      document.getElementById('download-row').classList.remove('hidden');
-      await Contract.drawContract(document.getElementById('contract-canvas'), current, { sealed: true });
+      await openDetail(out.item);
     } catch (ex) {
       err.textContent = ex.message;
       err.style.display = 'block';
@@ -361,12 +471,7 @@ document.addEventListener('DOMContentLoaded', () => {
       body: JSON.stringify({ note })
     });
     const out = await res.json();
-    if (res.ok) {
-      current = out.item;
-      document.getElementById('d-status-wrap').innerHTML = pillFor(current.status);
-      document.getElementById('approve-btn').disabled = true;
-      document.getElementById('reject-btn').disabled = true;
-    }
+    if (res.ok) openDetail(out.item);
   });
 
   document.getElementById('download-btn').addEventListener('click', () => {
@@ -383,7 +488,6 @@ document.addEventListener('DOMContentLoaded', () => {
     }, 'image/png');
   });
 
-  // فتح مباشر: /?req=CODE أو /#list
   const params = new URLSearchParams(window.location.search);
   const reqCode = params.get('req');
   if (reqCode) {

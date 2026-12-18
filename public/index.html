@@ -14,6 +14,13 @@
   <header>
     <h1 class="logo">تصريح<span class="x">✕</span>خروج</h1>
     <div class="tagline">السلطة العليا وأمن الشات • قسم تصاريح الخروج المنزلي</div>
+    <div class="who-bar">
+      <button type="button" class="who-toggle" id="who-toggle" title="بدّل الطرف">
+        انت دلوقتي: <b id="who-name">عبد الله</b>
+        <span class="swap">⇄</span>
+      </button>
+      <button type="button" class="who-edit" id="who-edit" title="تعديل الأسماء">✎</button>
+    </div>
   </header>
 
   <main>
@@ -21,26 +28,15 @@
     <section class="card" id="home-screen">
       <img src="/seal.png" alt="" class="hero-seal">
       <h2>أمن الشات بيخدمك</h2>
-      <p class="sub">طلب خروج، موافقة وختم، ونسخة مصوّرة على تليفونك.</p>
+      <p class="sub" id="home-sub">طلب خروج، موافقة وختم، ونسخة مصوّرة على تليفونك.</p>
       <div class="btn-row col">
         <button class="btn-primary btn-block" onclick="startRequest()">إرسال طلب</button>
         <button class="btn-secondary btn-block" onclick="openCheck()">عرض الموافقة</button>
-        <button class="btn-secondary btn-block" onclick="openList()">عرض الطلبات</button>
+        <button class="btn-secondary btn-block" onclick="showScreen('list-screen')">عرض الطلبات</button>
       </div>
     </section>
 
-    <!-- ٢) مين اللي خارج -->
-    <section class="card hidden" id="gender-screen">
-      <h2>مين اللي خارج من البيت؟</h2>
-      <p class="sub" id="gender-sub">اللي هيخرج هو اللي بيكتب الطلب ويوقّع، والتاني هو اللي بيوافق ويختم.</p>
-      <div class="btn-row col">
-        <button class="btn-primary btn-block" onclick="chooseGender('female')">أنثى</button>
-        <button class="btn-primary btn-block" onclick="chooseGender('male')">ذكر</button>
-        <button class="btn-ghost btn-block" onclick="showScreen('home-screen')">رجوع</button>
-      </div>
-    </section>
-
-    <!-- ٣) الفورم -->
+    <!-- ٢) الفورم -->
     <section class="card hidden" id="form-screen">
       <h2 id="form-title">طلب خروج من المنزل</h2>
       <p class="sub" id="form-sub">نموذج رقم 35 و 2 — نسخة هزار</p>
@@ -101,19 +97,19 @@
       </form>
     </section>
 
-    <!-- ٤) تم الإرسال -->
+    <!-- ٣) تم الإرسال -->
     <section class="card hidden" id="sent-screen">
       <img src="/seal.png" alt="" class="waiting-seal">
       <h2>وصل الطلب</h2>
-      <p class="sub">رقم الطلب <b id="sent-id"></b> — مستني الموافقة والختم.</p>
+      <p class="sub">رقم الطلب <b id="sent-id" dir="ltr"></b> — مستني الموافقة والختم.</p>
       <div class="notice" style="margin-bottom:14px" id="sent-hint"></div>
       <div class="btn-row col">
         <button class="btn-primary btn-block" id="sent-check-btn">عرض الموافقة</button>
-        <button class="btn-secondary btn-block" onclick="showScreen('home-screen')">الرئيسية</button>
+        <button class="btn-secondary btn-block" onclick="showScreen('list-screen')">عرض الطلبات</button>
       </div>
     </section>
 
-    <!-- ٥) عرض الموافقة -->
+    <!-- ٤) عرض الموافقة -->
     <section class="card narrow hidden" id="check-screen">
       <h2>عرض الموافقة</h2>
       <p class="sub">اكتب رقم الطلب اللي معاك، أو اختار من آخر طلباتك.</p>
@@ -126,10 +122,10 @@
         <button class="btn-secondary" onclick="showScreen('home-screen')">رجوع</button>
       </div>
       <div id="recent-chips" class="chips"></div>
-      <div class="notice error" id="check-error" style="display:none"></div>
+      <div class="notice error" id="check-error" style="display:none;margin-top:12px"></div>
     </section>
 
-    <!-- ٦) كل الطلبات -->
+    <!-- ٥) كل الطلبات -->
     <section id="list-screen" class="hidden" style="width:100%;display:flex;flex-direction:column;align-items:center;gap:12px">
       <div style="width:100%;max-width:460px;display:flex;justify-content:space-between;align-items:center;gap:8px">
         <span class="pill" id="count-pill">0 طلب</span>
@@ -138,24 +134,31 @@
           <button class="btn-ghost" onclick="showScreen('home-screen')">الرئيسية</button>
         </div>
       </div>
-      <div id="list" style="width:100%;display:flex;flex-direction:column;align-items:center;gap:12px"></div>
+
+      <div class="list-section" id="inbox-section">
+        <h3 class="section-title">طلبات محتاجة موافقتك <span id="inbox-count" class="count-badge">0</span></h3>
+        <div id="inbox-list" class="list-body"></div>
+      </div>
+
+      <div class="list-section" id="sent-section">
+        <h3 class="section-title">طلبات انت بعتها <span id="sent-count" class="count-badge">0</span></h3>
+        <div id="sent-list" class="list-body"></div>
+      </div>
     </section>
 
-    <!-- ٧) تفاصيل طلب / الموافقة -->
+    <!-- ٦) تفاصيل طلب / موافقة -->
     <section id="detail-screen" class="hidden" style="width:100%;display:flex;flex-direction:column;align-items:center;gap:12px">
       <div style="width:100%;max-width:460px;display:flex;justify-content:space-between;align-items:center">
         <span id="d-status-wrap"><span class="pill">بانتظار الموافقة</span></span>
         <button class="btn-ghost" onclick="backFromDetail()">رجوع</button>
       </div>
 
-      <div class="card" id="approve-card" style="text-align:right">
-        <h2>طلب <span id="d-id"></span></h2>
+      <!-- كارت الموافقة: بيظهر بس للطرف اللي عليه الدور -->
+      <div class="card hidden" id="approve-card" style="text-align:right">
+        <h2>موافقتك على طلب <span id="d-id-approve" dir="ltr"></span></h2>
         <p class="sub" id="d-who"></p>
 
-        <div class="field">
-          <label for="d-req">اسم اللي خارج</label>
-          <input id="d-req" type="text" maxlength="60">
-        </div>
+        <div class="notice" style="margin-bottom:14px" id="d-summary"></div>
 
         <div class="field">
           <label for="d-day">الخروج يوم</label>
@@ -187,12 +190,12 @@
         </div>
 
         <div class="field">
-          <label for="d-name">اسم اللي بيوافق (الموقّع)</label>
+          <label for="d-name" id="d-name-label">اسمك انت (الموقّع)</label>
           <input id="d-name" type="text" maxlength="60" placeholder="اسمك">
         </div>
 
         <div class="field">
-          <label>توقيع اللي بيوافق</label>
+          <label>توقيعك</label>
           <div class="sign-wrap">
             <canvas id="appr-sign"></canvas>
             <div class="sign-hint" id="appr-sign-hint">وقّع هنا بالإصبع أو بالماوس</div>
@@ -209,6 +212,14 @@
           <button class="btn-primary" id="approve-btn">اختم وابعت</button>
           <button class="btn-secondary" id="reject-btn">ارفض</button>
         </div>
+      </div>
+
+      <!-- كارت الحالة: لصاحب الطلب أو لو الطلب خلص -->
+      <div class="card hidden" id="status-card" style="text-align:right">
+        <h2 id="st-title">طلبك</h2>
+        <p class="sub" id="st-line"></p>
+        <div class="notice" style="margin-bottom:12px" id="st-summary"></div>
+        <p class="sub" id="st-note" style="margin-bottom:0"></p>
       </div>
 
       <div style="width:100%;max-width:620px">

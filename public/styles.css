@@ -530,3 +530,93 @@ footer {
 .field input[type="text"][style*="uppercase"] {
   letter-spacing: 1px;
 }
+
+/* ---------- شريط الطرف ---------- */
+.who-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.who-toggle {
+  background: #fff;
+  border: 2px solid var(--pink);
+  color: var(--pink-deep);
+  border-radius: 22px;
+  padding: 7px 16px;
+  font-size: 0.85rem;
+  font-weight: 700;
+  font-family: 'Cairo', sans-serif;
+  box-shadow: 0 4px 10px rgba(255, 77, 109, 0.12);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.who-toggle b {
+  color: var(--pink);
+  font-weight: 900;
+}
+
+.who-toggle .swap {
+  font-size: 1rem;
+  color: #ff8fa3;
+}
+
+.who-edit {
+  background: var(--pink-soft);
+  border: 1px dashed var(--pink-line);
+  color: var(--pink-deep);
+  border-radius: 50%;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  font-size: 0.9rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* ---------- أقسام قائمة الطلبات ---------- */
+.list-section {
+  width: 100%;
+  max-width: 460px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.section-title {
+  color: var(--pink-deep);
+  font-size: 1rem;
+  font-weight: 900;
+  text-align: right;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-right: 4px;
+}
+
+.count-badge {
+  background: var(--pink-soft);
+  color: #b60e3d;
+  border-radius: 12px;
+  font-size: 0.75rem;
+  padding: 1px 9px;
+}
+
+.list-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.empty.small {
+  font-size: 0.85rem;
+  padding: 14px 10px;
+  background: #fff;
+  border-radius: 14px;
+  border: 1px dashed var(--pink-line);
+}

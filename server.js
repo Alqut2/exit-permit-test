@@ -63,8 +63,10 @@ function cleanPermit(p) {
 // ---------- إرسال طلب ----------
 app.post('/api/requests', (req, res) => {
   const b = req.body || {};
-  const version = b.version === 'B' ? 'B' : 'A';
+  const party = b.party === 'b' ? 'b' : 'a';
+  const version = party === 'b' ? 'A' : 'B';
   const requester = {
+    party,
     name: clean(b.requester && b.requester.name, 60),
     signature: cleanSignature(b.requester && b.requester.signature)
   };
@@ -110,6 +112,7 @@ app.post('/api/requests/:id/approve', (req, res) => {
 
   const b = req.body || {};
   const approver = {
+    party: item.requester.party === 'a' ? 'b' : 'a',
     name: clean(b.approver && b.approver.name, 60),
     signature: cleanSignature(b.approver && b.approver.signature)
   };
