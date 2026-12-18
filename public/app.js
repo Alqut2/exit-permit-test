@@ -1,9 +1,5 @@
 // تصريح خروج من المنزل — صفحة واحدة لكل حاجة، بطرفين (أنا / الطرف التاني)
-const K_PARTY = 'exit-permit:party';      // 'a' | 'b'
-const K_NAMES = 'exit-permit:names';      // {a, b}
 const K_MINE = 'exit-permit:mine';        // آخر أرقام الطلبات على الجهاز
-
-const DEFAULT_NAMES = { a: 'عبد الله', b: 'سلمى' };
 
 let reqPad = null;
 let apprPad = null;
@@ -11,51 +7,70 @@ let current = null;
 let previewTimer = null;
 let listTimer = null;
 
-/* ---------- هوية الطرف ---------- */
+/* ---------- هوية الطرف (من السيرفر: كوكي أو IP) ---------- */
+
+let STATE = { party: 'a', name: '', names: { a: 'عبد الله', b: 'سلمى' }, isGuest: false, ready: false };
+
+async function loadMe() {
+  try {
+    const res = await fetch('/api/me');
+    if (res.ok) {
+      const d = await res.json();
+      STATE = { ...d, ready: true };
+    }
+  } catch (e) { /* نكمل */ }
+  renderWho();
+}
 
 function names() {
-  try {
-    const n = JSON.parse(localStorage.getItem(K_NAMES) || 'null');
-    return { a: (n && n.a) || DEFAULT_NAMES.a, b: (n && n.b) || DEFAULT_NAMES.b };
-  } catch (e) {
-    return { a: DEFAULT_NAMES.a, b: DEFAULT_NAMES.b };
-  }
+  return STATE.names || { a: 'عبد الله', b: 'سلمى' };
 }
 
 function me() {
-  return localStorage.getItem(K_PARTY) === 'b' ? 'b' : 'a';
+  return STATE.party;
 }
 
 function other(p) {
   return p === 'b' ? 'a' : 'b';
 }
 
+function isGuest() {
+  return !!STATE.isGuest;
+}
+
 function myName() {
-  return names()[me()];
+  return STATE.name || names()[me()] || '';
 }
 
 function renderWho() {
-  const m = me();
-  const n = names();
-  document.getElementById('who-name').textContent = n[m];
-  document.getElementById('home-sub').textContent =
-    'انت ' + n[m] + ' — والطرف التاني ' + n[other(m)] + '.';
+  const el = document.getElementById('who-name');
+  if (el) el.textContent = myName() || '...';
+  const sub = document.getElementById('home-sub');
+  if (sub) {
+    sub.textContent = isGuest()
+      ? 'انت داخل كزائر — تقدر تبعت طلب، ومش هتشوف موافقات حد تاني.'
+      : 'انت ' + myName() + ' — والطرف التاني ' + names()[other(me())] + '.';
+  }
 }
 
-function toggleWho() {
-  localStorage.setItem(K_PARTY, other(me()));
-  renderWho();
-  if (!document.getElementById('list-screen').classList.contains('hidden')) loadList();
-  if (current) openDetail(current);
-}
-
-function editNames() {
+async function editNames() {
   const n = names();
   const a = prompt('اسم الطرف الأول:', n.a);
   if (a === null) return;
   const b = prompt('اسم الطرف التاني:', n.b);
   if (b === null) return;
-  localStorage.setItem(K_NAMES, JSON.stringify({ a: (a || n.a).trim() || n.a, b: (b || n.b).trim() || n.b }));
+  try {
+    const res = await fetch('/api/names', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ a: (a || n.a).trim() || n.a, b: (b || n.b).trim() || n.b })
+    });
+    if (res.ok) {
+      const d = await res.json();
+      STATE.names = d.names;
+      if (!isGuest()) STATE.name = d.names[me()];
+    }
+  } catch (e) { /* نكمل */ }
   renderWho();
   if (!document.getElementById('list-screen').classList.contains('hidden')) loadList();
 }
@@ -265,7 +280,7 @@ async function loadList() {
   const res = await fetch('/api/requests');
   const all = await res.json();
   const m = me();
-  const inbox = all.filter((r) => r.requester.party !== m && r.status === 'pending');
+  const inbox = isGuest() ? [] : all.filter((r) => r.requester.party !== m && r.status === 'pending');
   const sent = all.filter((r) => r.requester.party === m);
 
   document.getElementById('count-pill').textContent = all.length + ' طلب';
@@ -436,9 +451,8 @@ document.addEventListener('DOMContentLoaded', () => {
   reqPad = SignaturePad(document.getElementById('req-sign'), document.getElementById('req-sign-hint'));
   apprPad = SignaturePad(document.getElementById('appr-sign'), document.getElementById('appr-sign-hint'));
 
-  renderWho();
-  document.getElementById('who-toggle').addEventListener('click', toggleWho);
   document.getElementById('who-edit').addEventListener('click', editNames);
+  loadMe();
 
   document.getElementById('clear-req-sign').addEventListener('click', () => reqPad.clear());
   document.getElementById('clear-appr-sign').addEventListener('click', () => {
@@ -461,7 +475,6 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     const payload = {
-      party: me(),
       requester: {
         name: document.getElementById('req-name').value,
         signature: reqPad.toDataURL()
@@ -492,7 +505,7 @@ document.addEventListener('DOMContentLoaded', () => {
       addMine(data.id);
       document.getElementById('sent-id').textContent = data.id;
       document.getElementById('sent-hint').innerHTML =
-        'دور ' + names()[other(me())] + ' دلوقتي: بدّل الطرف من فوق، أو ابعتله الرقم ' + data.id + '.';
+        'دور ' + names()[other(me())] + ' دلوقتي — ابعتله الرقم ' + data.id + '.';
       document.getElementById('sent-check-btn').onclick = () => openCheck(data.id);
       showScreen('sent-screen');
       document.getElementById('request-form').reset();

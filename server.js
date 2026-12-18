@@ -6,26 +6,37 @@ const crypto = require('crypto');
 
 const PORT = process.env.PORT || 3000;
 const DATA_DIR = path.join(__dirname, 'data');
-const DATA_FILE = path.join(DATA_DIR, 'requests.json');
+const DATA_FILE = path.join(DATA_DIR, 'db.json');
+const COOKIE = 'ep_party';
 
 const app = express();
+app.set('trust proxy', true);
 app.use(express.json({ limit: '4mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
-function loadAll() {
+/* ---------- التخزين ---------- */
+
+function loadDb() {
   try {
-    return JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
+    const raw = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
+    return {
+      requests: Array.isArray(raw.requests) ? raw.requests : (Array.isArray(raw) ? raw : []),
+      parties: raw.parties && typeof raw.parties === 'object' ? raw.parties : {},
+      names: { a: 'عبد الله', b: 'سلمى', ...(raw.names || {}) }
+    };
   } catch (e) {
-    return [];
+    return { requests: [], parties: {}, names: { a: 'عبد الله', b: 'سلمى' } };
   }
 }
 
-function saveAll(list) {
+function saveDb(db) {
   if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
   const tmp = DATA_FILE + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify(list, null, 2), 'utf8');
+  fs.writeFileSync(tmp, JSON.stringify(db, null, 2), 'utf8');
   fs.renameSync(tmp, DATA_FILE);
 }
+
+/* ---------- أدوات ---------- */
 
 function makeId() {
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -60,11 +71,95 @@ function cleanPermit(p) {
   };
 }
 
-// ---------- إرسال طلب ----------
-app.post('/api/requests', (req, res) => {
+function clientIp(req) {
+  const xff = req.headers['x-forwarded-for'];
+  if (typeof xff === 'string' && xff.length) return xff.split(',')[0].trim();
+  return (req.socket && req.socket.remoteAddress) || 'unknown';
+}
+
+function readCookie(req, name) {
+  const raw = req.headers.cookie || '';
+  const parts = raw.split(';').map((p) => p.trim());
+  for (const p of parts) {
+    const i = p.indexOf('=');
+    if (i > -1 && p.slice(0, i) === name) return decodeURIComponent(p.slice(i + 1));
+  }
+  return '';
+}
+
+function isParty(v) {
+  return v === 'a' || v === 'b' || /^guest-\d+$/.test(v || '');
+}
+
+// يعرف الطرف: الكوكي الأول، وبعده الـ IP، ولو جديد يسجّله
+function identify(req, res) {
+  const db = loadDb();
+  const ip = clientIp(req);
+  const cookieParty = readCookie(req, COOKIE);
+  let party = null;
+
+  if (isParty(cookieParty)) {
+    party = cookieParty;
+    if (ip !== 'unknown' && !db.parties[ip]) db.parties[ip] = party;
+  } else if (db.parties[ip]) {
+    party = db.parties[ip];
+  } else {
+    const taken = Object.values(db.parties);
+    if (!taken.includes('a')) party = 'a';
+    else if (!taken.includes('b')) party = 'b';
+    else {
+      let n = 3;
+      while (taken.includes('guest-' + n)) n++;
+      party = 'guest-' + n;
+    }
+    if (ip !== 'unknown') db.parties[ip] = party;
+  }
+
+  saveDb(db);
+  res.cookie(COOKIE, party, {
+    maxAge: 1000 * 60 * 60 * 24 * 365,
+    httpOnly: false,
+    sameSite: 'lax'
+  });
+
+  return { db, party, ip };
+}
+
+function partyName(db, party) {
+  if (party === 'a') return db.names.a;
+  if (party === 'b') return db.names.b;
+  return 'زائر';
+}
+
+/* ---------- الهوية ---------- */
+
+app.get('/api/me', (req, res) => {
+  const { db, party } = identify(req, res);
+  res.json({
+    party,
+    name: partyName(db, party),
+    names: db.names,
+    isGuest: party.startsWith('guest-')
+  });
+});
+
+app.post('/api/names', (req, res) => {
+  const { db } = identify(req, res);
   const b = req.body || {};
-  const party = b.party === 'b' ? 'b' : 'a';
-  const version = party === 'b' ? 'A' : 'B';
+  db.names = {
+    a: clean(b.a, 30) || db.names.a,
+    b: clean(b.b, 30) || db.names.b
+  };
+  saveDb(db);
+  res.json({ ok: true, names: db.names });
+});
+
+/* ---------- الطلبات ---------- */
+
+app.post('/api/requests', (req, res) => {
+  const { db, party } = identify(req, res);
+  const b = req.body || {};
+
   const requester = {
     party,
     name: clean(b.requester && b.requester.name, 60),
@@ -76,77 +171,81 @@ app.post('/api/requests', (req, res) => {
   const permit = cleanPermit(b.permit);
   if (!permit.reason) return res.status(400).json({ error: 'اكتب سبب الخروج' });
 
-  const all = loadAll();
   const item = {
     id: makeId(),
     createdAt: new Date().toISOString(),
     status: 'pending',
-    version,
+    version: party === 'b' ? 'A' : 'B',
     requester,
-    approver: { name: '', signature: '' },
+    approver: { party: null, name: '', signature: '' },
     permit,
     sealedAt: null,
     rejectNote: ''
   };
-  all.unshift(item);
-  saveAll(all);
-  res.json({ ok: true, id: item.id, version });
+  db.requests.unshift(item);
+  saveDb(db);
+  res.json({ ok: true, id: item.id, version: item.version });
 });
 
 app.get('/api/requests', (req, res) => {
-  res.json(loadAll());
+  const { db, party } = identify(req, res);
+  const guest = party.startsWith('guest-');
+  const list = guest
+    ? db.requests.filter((r) => r.requester.party === party)
+    : db.requests;
+  res.json(list);
 });
 
 app.get('/api/requests/:id', (req, res) => {
-  const item = loadAll().find(r => r.id === req.params.id.toUpperCase());
+  const { db, party } = identify(req, res);
+  const item = db.requests.find((r) => r.id === req.params.id.toUpperCase());
   if (!item) return res.status(404).json({ error: 'الطلب مش موجود' });
+  if (party.startsWith('guest-') && item.requester.party !== party) {
+    return res.status(404).json({ error: 'الطلب مش موجود' });
+  }
   res.json(item);
 });
 
-// ---------- الموافقة والختم ----------
 app.post('/api/requests/:id/approve', (req, res) => {
-  const all = loadAll();
-  const item = all.find(r => r.id === req.params.id.toUpperCase());
+  const { db, party } = identify(req, res);
+  if (party.startsWith('guest-')) return res.status(403).json({ error: 'الزوار ميعرفوش يوافقوا' });
+
+  const item = db.requests.find((r) => r.id === req.params.id.toUpperCase());
   if (!item) return res.status(404).json({ error: 'الطلب مش موجود' });
   if (item.status === 'approved') return res.status(409).json({ error: 'الطلب مختوم خلاص' });
+  if (item.requester.party === party) return res.status(403).json({ error: 'مينفعش توافق على طلبك' });
 
   const b = req.body || {};
   const approver = {
-    party: item.requester.party === 'a' ? 'b' : 'a',
+    party,
     name: clean(b.approver && b.approver.name, 60),
     signature: cleanSignature(b.approver && b.approver.signature)
   };
   if (!approver.name) return res.status(400).json({ error: 'اكتب اسمك' });
   if (!approver.signature) return res.status(400).json({ error: 'لازم توقّع الأول' });
 
-  const p = cleanPermit(b.permit);
-  item.permit = {
-    day: p.day || item.permit.day,
-    dd: p.dd || item.permit.dd,
-    mm: p.mm || item.permit.mm,
-    year: '2027',
-    fromTime: p.fromTime || item.permit.fromTime,
-    toTime: p.toTime || item.permit.toTime,
-    reason: p.reason || item.permit.reason
-  };
   item.approver = approver;
   item.status = 'approved';
   item.sealedAt = new Date().toISOString();
-  saveAll(all);
+  saveDb(db);
   res.json({ ok: true, item });
 });
 
 app.post('/api/requests/:id/reject', (req, res) => {
-  const all = loadAll();
-  const item = all.find(r => r.id === req.params.id.toUpperCase());
+  const { db, party } = identify(req, res);
+  if (party.startsWith('guest-')) return res.status(403).json({ error: 'الزوار ميعرفوش يوافقوا' });
+
+  const item = db.requests.find((r) => r.id === req.params.id.toUpperCase());
   if (!item) return res.status(404).json({ error: 'الطلب مش موجود' });
+  if (item.requester.party === party) return res.status(403).json({ error: 'مينفعش ترفض طلبك' });
+
   item.status = 'rejected';
   item.rejectNote = clean(req.body && req.body.note, 200);
-  saveAll(all);
+  saveDb(db);
   res.json({ ok: true, item });
 });
 
-// روابط قديمة تتحول للصفحة الواحدة
+// روابط قديمة
 app.get('/admin', (req, res) => res.redirect('/#list'));
 app.get('/r/:id', (req, res) => res.redirect('/?req=' + encodeURIComponent(req.params.id)));
 
