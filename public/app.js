@@ -138,18 +138,35 @@ function startRequest() {
 
 /* ---------- عرض الموافقة ---------- */
 
-function openCheck(code) {
+async function openCheck(code) {
+  if (code) {
+    showScreen('check-screen');
+    document.getElementById('check-code').value = code;
+    document.getElementById('check-error').style.display = 'none';
+    renderChips();
+    return runCheck();
+  }
+  // الافتراضي: يفتح على طول آخر طلب انت بعته
+  try {
+    const res = await fetch('/api/requests');
+    const all = await res.json();
+    const mineList = all.filter((r) => r.requester.party === me());
+    if (mineList.length) return openDetail(mineList[0]);
+  } catch (e) { /* نكمل على شاشة الكود */ }
+  openManualCheck('انت ما بعتّش طلبات لسه. لو معاك رقم طلب اكتبه هنا.');
+}
+
+function openManualCheck(message) {
   showScreen('check-screen');
   const input = document.getElementById('check-code');
-  document.getElementById('check-error').style.display = 'none';
+  const err = document.getElementById('check-error');
+  err.style.display = 'none';
+  const empty = document.getElementById('check-empty');
+  empty.textContent = message || '';
+  empty.classList.toggle('hidden', !message);
   renderChips();
-  if (code) {
-    input.value = code;
-    runCheck();
-  } else {
-    input.value = '';
-    input.focus();
-  }
+  input.value = '';
+  input.focus();
 }
 
 function renderChips() {
@@ -307,7 +324,7 @@ async function openDetail(req) {
     document.getElementById('st-summary').innerHTML = summaryHtml(req);
     let note = '';
     if (req.status === 'approved') note = 'تمت الموافقة والختم. الصورة تحت جاهزة للتنزيل.';
-    else if (req.status === 'rejected') note = 'الطلب اترفض. ' + (req.rejectNote || '');
+    else if (req.status === 'rejected') note = 'تم رفض طلب الخروج.' + (req.rejectNote ? ' ' + req.rejectNote : '');
     else note = isMine
       ? 'مستني موافقة ' + names()[other(m)] + '. الصفحة بتتحدّث لوحدها.'
       : 'الطلب لسه بانتظار موافقة ' + names()[other(req.requester.party)] + '.';

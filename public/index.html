@@ -112,7 +112,8 @@
     <!-- ٤) عرض الموافقة -->
     <section class="card narrow hidden" id="check-screen">
       <h2>عرض الموافقة</h2>
-      <p class="sub">اكتب رقم الطلب اللي معاك، أو اختار من آخر طلباتك.</p>
+      <p class="sub">لو معاك رقم طلب قديم، اكتبه هنا.</p>
+      <div class="notice hidden" id="check-empty" style="margin-bottom:14px"></div>
       <div class="field">
         <label for="check-code">رقم الطلب</label>
         <input id="check-code" type="text" maxlength="8" placeholder="مثال: A5YT86" style="text-transform:uppercase">
@@ -219,7 +220,8 @@
         <h2 id="st-title">طلبك</h2>
         <p class="sub" id="st-line"></p>
         <div class="notice" style="margin-bottom:12px" id="st-summary"></div>
-        <p class="sub" id="st-note" style="margin-bottom:0"></p>
+        <p class="sub" id="st-note" style="margin-bottom:12px"></p>
+        <button type="button" class="btn-ghost" onclick="openManualCheck('')">فتح طلب برقم</button>
       </div>
 
       <div style="width:100%;max-width:620px">
