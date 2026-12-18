@@ -63,7 +63,7 @@ function editNames() {
 /* ---------- أدوات ---------- */
 
 function showScreen(id) {
-  ['home-screen', 'form-screen', 'sent-screen', 'check-screen', 'list-screen', 'detail-screen']
+  ['home-screen', 'form-screen', 'sent-screen', 'approvals-screen', 'list-screen', 'detail-screen']
     .forEach((s) => {
       const el = document.getElementById(s);
       if (el) el.classList.toggle('hidden', s !== id);
@@ -139,68 +139,99 @@ function startRequest() {
 /* ---------- عرض الموافقة ---------- */
 
 async function openCheck(code) {
+  // لو جاي من لينك أو بعد الإرسال برقم طلب: افتح الطلب نفسه
   if (code) {
-    showScreen('check-screen');
-    document.getElementById('check-code').value = code;
-    document.getElementById('check-error').style.display = 'none';
-    renderChips();
-    return runCheck();
+    try {
+      const res = await fetch('/api/requests/' + encodeURIComponent(String(code).toUpperCase()));
+      if (res.ok) return openDetail(await res.json());
+    } catch (e) { /* نكمل */ }
   }
-  // الافتراضي: يفتح على طول آخر طلب انت بعته
+  return openApprovals();
+}
+
+function shortStatus(status) {
+  if (status === 'approved') return 'موافقة';
+  if (status === 'rejected') return 'رفض';
+  return 'انتظار';
+}
+
+function shortPill(status) {
+  const cls = status === 'approved' ? 'pill ok' : (status === 'rejected' ? 'pill no' : 'pill');
+  return '<span class="' + cls + '">' + shortStatus(status) + '</span>';
+}
+
+async function openApprovals() {
+  showScreen('approvals-screen');
+  const topBox = document.getElementById('ap-top');
+  const memWrap = document.getElementById('ap-memories-wrap');
+  const memBox = document.getElementById('ap-memories');
+  const empty = document.getElementById('ap-empty');
+
+  topBox.innerHTML = '';
+  memBox.innerHTML = '';
+  memWrap.classList.add('hidden');
+
+  let list = [];
   try {
     const res = await fetch('/api/requests');
     const all = await res.json();
-    const mineList = all.filter((r) => r.requester.party === me());
-    if (mineList.length) return openDetail(mineList[0]);
-  } catch (e) { /* نكمل على شاشة الكود */ }
-  openManualCheck('انت ما بعتّش طلبات لسه. لو معاك رقم طلب اكتبه هنا.');
-}
+    list = all.filter((r) => r.requester.party === me());
+  } catch (e) { /* نكمل */ }
 
-function openManualCheck(message) {
-  showScreen('check-screen');
-  const input = document.getElementById('check-code');
-  const err = document.getElementById('check-error');
-  err.style.display = 'none';
-  const empty = document.getElementById('check-empty');
-  empty.textContent = message || '';
-  empty.classList.toggle('hidden', !message);
-  renderChips();
-  input.value = '';
-  input.focus();
-}
+  document.getElementById('ap-count').textContent = list.length + ' طلب';
 
-function renderChips() {
-  const box = document.getElementById('recent-chips');
-  const list = mine();
   if (!list.length) {
-    box.innerHTML = '<span class="note" style="color:#c79aa8">مفيش طلبات محفوظة على الجهاز ده.</span>';
+    empty.style.display = 'block';
     return;
   }
-  box.innerHTML = list.map((id) => `<button type="button" class="chip" data-id="${id}">#${id}</button>`).join('');
-  box.querySelectorAll('.chip').forEach((b) => {
-    b.addEventListener('click', () => {
-      document.getElementById('check-code').value = b.dataset.id;
-      runCheck();
-    });
-  });
-}
+  empty.style.display = 'none';
 
-async function runCheck() {
-  const code = document.getElementById('check-code').value.trim().toUpperCase();
-  const err = document.getElementById('check-error');
-  err.style.display = 'none';
-  if (!code) {
-    err.textContent = 'اكتب رقم الطلب';
-    err.style.display = 'block';
-    return;
+  const latest = list[0];
+  const older = list.slice(1);
+  const canOpen = latest.status === 'approved';
+
+  let hint = '';
+  if (latest.status === 'pending') hint = 'مستني موافقة ' + names()[other(me())] + '. الحالة بتتحدّث لوحدها.';
+  else if (latest.status === 'rejected') hint = 'تم رفض طلب الخروج.' + (latest.rejectNote ? ' ' + latest.rejectNote : '');
+  else hint = 'دوس على الطلب تشوف العقد المختوم وتنزّل الصورة.';
+
+  topBox.innerHTML = `
+    <div class="ap-top-card${canOpen ? ' tappable' : ''}" data-id="${latest.id}">
+      <div class="ap-top-head">
+        <span class="ap-top-title">آخر طلب</span>
+        ${shortPill(latest.status)}
+      </div>
+      <div class="ap-top-reason">${escapeHtml(latest.permit.reason || '')}</div>
+      <div class="ap-top-meta">
+        <span dir="ltr">#${latest.id}</span>
+        <span>${escapeHtml(latest.requester.name)}</span>
+        ${latest.permit.day ? '<span>' + escapeHtml(latest.permit.day) + '</span>' : ''}
+        ${(latest.permit.dd || latest.permit.mm) ? '<span>' + escapeHtml(latest.permit.dd || '..') + ' / ' + escapeHtml(latest.permit.mm || '..') + '</span>' : ''}
+        ${latest.permit.fromTime ? '<span>الساعة ' + escapeHtml(latest.permit.fromTime) + '</span>' : ''}
+      </div>
+      <p class="ap-top-hint">${escapeHtml(hint)}</p>
+    </div>`;
+
+  if (canOpen) {
+    topBox.querySelector('.ap-top-card').addEventListener('click', () => openDetail(latest));
   }
-  const res = await fetch('/api/requests/' + encodeURIComponent(code));
-  if (!res.ok) {
-    err.textContent = 'مفيش طلب بالرقم ده';
-    err.style.display = 'block';
-    return;
+
+  if (older.length) {
+    memWrap.classList.remove('hidden');
+    memBox.innerHTML = older.map((r) => `
+      <div class="history-row${r.status === 'approved' ? ' tappable' : ''}" data-id="${r.id}">
+        <div class="history-main">
+          <span class="history-what">${escapeHtml(r.permit.reason || '')}</span>
+          <span class="history-meta">${timeAgo(r.createdAt)}${r.permit.day ? ' • ' + escapeHtml(r.permit.day) : ''} • <span dir="ltr">#${r.id}</span></span>
+        </div>
+        ${shortPill(r.status)}
+      </div>`).join('');
+    memBox.querySelectorAll('.history-row').forEach((el) => {
+      const r = older.find((x) => x.id === el.dataset.id);
+      if (!r || r.status !== 'approved') return;
+      el.addEventListener('click', () => openDetail(r));
+    });
   }
-  openDetail(await res.json());
 }
 
 /* ---------- عرض الطلبات ---------- */
@@ -388,7 +419,7 @@ async function renderHistory(activeId) {
 function backFromDetail() {
   current = null;
   stopPolling();
-  showScreen('list-screen');
+  openApprovals();
 }
 
 /* ---------- تشغيل ---------- */
@@ -412,11 +443,6 @@ document.addEventListener('DOMContentLoaded', () => {
   });
   window.addEventListener('mouseup', schedulePreview);
   window.addEventListener('touchend', schedulePreview);
-
-  document.getElementById('check-btn').addEventListener('click', runCheck);
-  document.getElementById('check-code').addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') { e.preventDefault(); runCheck(); }
-  });
 
   document.getElementById('request-form').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -538,11 +564,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
   const params = new URLSearchParams(window.location.search);
   const reqCode = params.get('req');
-  if (reqCode) {
-    openCheck(reqCode);
-  } else if (window.location.hash === '#list') {
-    showScreen('list-screen');
-  }
+  if (reqCode) openCheck(reqCode);
+  else if (window.location.hash === '#list') showScreen('list-screen');
 
   listTimer = setInterval(() => {
     if (!document.getElementById('list-screen').classList.contains('hidden')) loadList();

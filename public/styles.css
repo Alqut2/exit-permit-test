@@ -693,3 +693,73 @@ footer {
   font-size: 0.72rem;
   font-weight: 600;
 }
+
+/* ---------- شاشة عرض الموافقة ---------- */
+.ap-top-card {
+  background: #fff;
+  border: 2px solid var(--pink);
+  border-radius: 18px;
+  padding: 16px;
+  box-shadow: 0 10px 25px rgba(255, 77, 109, 0.16);
+  text-align: right;
+}
+
+.ap-top-card.tappable {
+  cursor: pointer;
+  transition: transform 0.15s, box-shadow 0.15s;
+}
+
+.ap-top-card.tappable:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 14px 28px rgba(255, 77, 109, 0.22);
+}
+
+.ap-top-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.ap-top-title {
+  color: var(--pink-deep);
+  font-weight: 900;
+  font-size: 1rem;
+}
+
+.ap-top-reason {
+  color: #5a4042;
+  font-weight: 700;
+  font-size: 1.05rem;
+  line-height: 1.6;
+  margin-bottom: 10px;
+}
+
+.ap-top-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  color: #bda2ab;
+  font-size: 0.75rem;
+  font-weight: 600;
+  margin-bottom: 10px;
+}
+
+.ap-top-hint {
+  color: #8a6a72;
+  font-size: 0.85rem;
+  font-weight: 700;
+  line-height: 1.6;
+  margin: 0;
+}
+
+.ap-memories {
+  width: 100%;
+  max-width: 460px;
+  margin-top: 10px;
+  background: #fff8fa;
+  border: 1px dashed var(--pink-line);
+  border-radius: 16px;
+  padding: 12px;
+}
