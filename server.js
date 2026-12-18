@@ -43,7 +43,7 @@ let lastSync = 0;
 let storeError = null;
 
 function emptyDb() {
-  return { requests: [], ownerIps: [], partnerUids: [] };
+  return { requests: [], ownerIps: [], partnerUids: [], partnerDevices: [], partnerToken: '' };
 }
 
 function normalizeDb(raw) {
@@ -51,7 +51,9 @@ function normalizeDb(raw) {
   return {
     requests: Array.isArray(d.requests) ? d.requests : (Array.isArray(d) ? d : []),
     ownerIps: Array.isArray(d.ownerIps) ? d.ownerIps : [],
-    partnerUids: Array.isArray(d.partnerUids) ? d.partnerUids : []
+    partnerUids: Array.isArray(d.partnerUids) ? d.partnerUids : [],
+    partnerDevices: Array.isArray(d.partnerDevices) ? d.partnerDevices : [],
+    partnerToken: typeof d.partnerToken === 'string' ? d.partnerToken : ''
   };
 }
 
@@ -148,6 +150,10 @@ async function saveDb(db) {
 async function initDb() {
   if (!storeEnabled) {
     DB = readFileDb() || emptyDb();
+    if (!DB.partnerToken) {
+      DB.partnerToken = crypto.randomBytes(18).toString('hex');
+      writeFileDb(DB);
+    }
     console.log('التخزين: ملف محلي (data/db.json)');
     return;
   }
@@ -162,6 +168,10 @@ async function initDb() {
       if (local && local.requests.length) {
         console.log('اتنقل ' + local.requests.length + ' طلب من الملف للمخزن');
       }
+    }
+    if (!DB.partnerToken) {
+      DB.partnerToken = crypto.randomBytes(18).toString('hex');
+      await storeWrite(DB);
     }
     lastSync = Date.now();
     console.log('التخزين: Upstash Redis');
@@ -276,7 +286,14 @@ function setOwnerCookies(res) {
   });
 }
 
-// يعرف مين اللي داخل: المالك (IP أو كوكي أو رابط سري)، أو الطرف التاني (أول جهاز غير المالك)، أو زائر
+// بصمة الجهاز: الـ IP + نوع المتصفح — بتفضل ثابتة لو الكوكيز اتمسحت
+function deviceKey(req) {
+  const ip = clientIp(req);
+  const ua = req.headers['user-agent'] || '';
+  return crypto.createHash('sha256').update(ip + '|' + ua).digest('hex').slice(0, 20);
+}
+
+// يعرف مين اللي داخل: المالك (IP أو كوكي أو رابط سري)، أو الطرف التاني (رابط الدعوة)، أو زائر
 async function identify(req, res) {
   const db = loadDb();
   const ip = clientIp(req);
@@ -296,7 +313,6 @@ async function identify(req, res) {
 
   if (readCookie(req, COOKIE_OWNER) === '1') { role = 'owner'; via = 'owner-cookie'; }
   else if (readCookie(req, COOKIE_PARTY) === 'a') { role = 'owner'; via = 'legacy-cookie'; }
-  else if (readCookie(req, COOKIE_PARTNER) === '1') { role = 'partner'; via = 'partner-cookie'; }
   else if (usableIp && (ENV_OWNER_IPS.includes(ip) || db.ownerIps.includes(ip))) { role = 'owner'; via = 'ip'; }
 
   if (role === 'owner') {
@@ -306,32 +322,22 @@ async function identify(req, res) {
       db.ownerIps.push(ip);
       try { await saveDb(db); } catch (e) { /* مش هنوقف الصفحة عشان تسجيل الـ IP */ }
     }
-  } else if (role === 'partner') {
-    if (!db.partnerUids.includes(uid)) {
-      if (!db.partnerUids.length) {
-        db.partnerUids.push(uid);
-        try { await saveDb(db); } catch (e) { /* نسيبها للطلب اللي جاي */ }
-      } else { role = 'guest'; via = 'partner-unknown'; }
-    }
-    if (role === 'partner') {
-      res.cookie(COOKIE_PARTNER, '1', {
-        maxAge: 1000 * 60 * 60 * 24 * 365,
-        httpOnly: true,
-        sameSite: 'lax'
-      });
-    }
-  } else {
-    // أول جهاز غير المالك بيبقى الطرف التاني
-    if (!db.partnerUids.length) {
-      db.partnerUids.push(uid);
-      try { await saveDb(db); } catch (e) { /* نسيبها للطلب اللي جاي */ }
+  }
+
+  // الطرف التاني: مربوط برابط الدعوة (كوكي الجهاز أو بصمة الجهاز نفسها)
+  if (role !== 'owner') {
+    const isPartner =
+      (readCookie(req, COOKIE_PARTNER) === '1' && db.partnerUids.includes(uid)) ||
+      db.partnerDevices.includes(deviceKey(req));
+    if (isPartner) {
       role = 'partner';
-      via = 'first-other';
       res.cookie(COOKIE_PARTNER, '1', {
         maxAge: 1000 * 60 * 60 * 24 * 365,
         httpOnly: true,
         sameSite: 'lax'
       });
+    } else {
+      role = 'guest';
     }
   }
 
@@ -365,6 +371,35 @@ app.get('/api/health', guard(async (req, res) => {
   res.json({ ok: !storeError, store: storeEnabled ? 'upstash' : 'file', error: storeError ? storeError.message : null });
 }));
 
+/* ---------- رابط دعوة الطرف التاني ---------- */
+
+app.get('/join/:token', guard(async (req, res) => {
+  const db = loadDb();
+  if (!db.partnerToken || req.params.token !== db.partnerToken) {
+    return res.status(404).send('Not found');
+  }
+
+  let uid = readCookie(req, COOKIE_UID);
+  if (!/^[a-f0-9]{10,24}$/.test(uid || '')) uid = crypto.randomBytes(8).toString('hex');
+  res.cookie(COOKIE_UID, uid, {
+    maxAge: 1000 * 60 * 60 * 24 * 365,
+    httpOnly: true,
+    sameSite: 'lax'
+  });
+
+  // أحدث جهاز يفتح الرابط هو الطرف التاني، واللي قبله بيرجع زائر
+  db.partnerUids = [uid];
+  db.partnerDevices = [deviceKey(req)];
+  await saveDb(db);
+
+  res.cookie(COOKIE_PARTNER, '1', {
+    maxAge: 1000 * 60 * 60 * 24 * 365,
+    httpOnly: true,
+    sameSite: 'lax'
+  });
+  res.redirect('/');
+}));
+
 /* ---------- رابط الدخول السري للمالك ---------- */
 
 app.get('/gate/:key', guard(async (req, res) => {
@@ -372,6 +407,7 @@ app.get('/gate/:key', guard(async (req, res) => {
   const db = loadDb();
   if (req.query.reset === 'partner') {
     db.partnerUids = [];
+    db.partnerDevices = [];
     await saveDb(db);
   }
   const ip = clientIp(req);
