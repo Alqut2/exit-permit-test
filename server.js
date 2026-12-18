@@ -43,7 +43,7 @@ let lastSync = 0;
 let storeError = null;
 
 function emptyDb() {
-  return { requests: [], ownerIps: [], partnerUids: [], partnerDevices: [], partnerToken: '' };
+  return { requests: [], ownerIps: [], partnerUids: [], partnerIps: [] };
 }
 
 function normalizeDb(raw) {
@@ -52,8 +52,7 @@ function normalizeDb(raw) {
     requests: Array.isArray(d.requests) ? d.requests : (Array.isArray(d) ? d : []),
     ownerIps: Array.isArray(d.ownerIps) ? d.ownerIps : [],
     partnerUids: Array.isArray(d.partnerUids) ? d.partnerUids : [],
-    partnerDevices: Array.isArray(d.partnerDevices) ? d.partnerDevices : [],
-    partnerToken: typeof d.partnerToken === 'string' ? d.partnerToken : ''
+    partnerIps: Array.isArray(d.partnerIps) ? d.partnerIps : []
   };
 }
 
@@ -150,10 +149,6 @@ async function saveDb(db) {
 async function initDb() {
   if (!storeEnabled) {
     DB = readFileDb() || emptyDb();
-    if (!DB.partnerToken) {
-      DB.partnerToken = crypto.randomBytes(18).toString('hex');
-      writeFileDb(DB);
-    }
     console.log('التخزين: ملف محلي (data/db.json)');
     return;
   }
@@ -168,10 +163,6 @@ async function initDb() {
       if (local && local.requests.length) {
         console.log('اتنقل ' + local.requests.length + ' طلب من الملف للمخزن');
       }
-    }
-    if (!DB.partnerToken) {
-      DB.partnerToken = crypto.randomBytes(18).toString('hex');
-      await storeWrite(DB);
     }
     lastSync = Date.now();
     console.log('التخزين: Upstash Redis');
@@ -286,13 +277,6 @@ function setOwnerCookies(res) {
   });
 }
 
-// بصمة الجهاز: الـ IP + نوع المتصفح — بتفضل ثابتة لو الكوكيز اتمسحت
-function deviceKey(req) {
-  const ip = clientIp(req);
-  const ua = req.headers['user-agent'] || '';
-  return crypto.createHash('sha256').update(ip + '|' + ua).digest('hex').slice(0, 20);
-}
-
 // يعرف مين اللي داخل: المالك (IP أو كوكي أو رابط سري)، أو الطرف التاني (رابط الدعوة)، أو زائر
 async function identify(req, res) {
   const db = loadDb();
@@ -324,12 +308,28 @@ async function identify(req, res) {
     }
   }
 
-  // الطرف التاني: مربوط برابط الدعوة (كوكي الجهاز أو بصمة الجهاز نفسها)
+  // الطرف التاني: بالكوكي أو بالـ IP — زي المالك بالظبط، عشان لو الكوكيز اتمسحت يفضل معروف
   if (role !== 'owner') {
-    const isPartner =
-      (readCookie(req, COOKIE_PARTNER) === '1' && db.partnerUids.includes(uid)) ||
-      db.partnerDevices.includes(deviceKey(req));
-    if (isPartner) {
+    const cookiePartner = readCookie(req, COOKIE_PARTNER) === '1' && db.partnerUids.includes(uid);
+    const ipPartner = usableIp && db.partnerIps.includes(ip);
+
+    if (cookiePartner || ipPartner) {
+      role = 'partner';
+      if (usableIp && !db.partnerIps.includes(ip)) {
+        db.partnerIps.push(ip);
+        db.partnerIps = db.partnerIps.slice(-5);
+        try { await saveDb(db); } catch (e) { /* مش هنوقف الصفحة عشان تسجيل الـ IP */ }
+      }
+      res.cookie(COOKIE_PARTNER, '1', {
+        maxAge: 1000 * 60 * 60 * 24 * 365,
+        httpOnly: true,
+        sameSite: 'lax'
+      });
+    } else if (!db.partnerUids.length && !db.partnerIps.length) {
+      // أول جهاز غير المالك يفتح الموقع = الطرف التاني، وبنحفظ الـ IP بتاعه معاه
+      db.partnerUids = [uid];
+      if (usableIp) db.partnerIps = [ip];
+      try { await saveDb(db); } catch (e) { /* نسيبها للطلب اللي جاي */ }
       role = 'partner';
       res.cookie(COOKIE_PARTNER, '1', {
         maxAge: 1000 * 60 * 60 * 24 * 365,
@@ -371,35 +371,6 @@ app.get('/api/health', guard(async (req, res) => {
   res.json({ ok: !storeError, store: storeEnabled ? 'upstash' : 'file', error: storeError ? storeError.message : null });
 }));
 
-/* ---------- رابط دعوة الطرف التاني ---------- */
-
-app.get('/join/:token', guard(async (req, res) => {
-  const db = loadDb();
-  if (!db.partnerToken || req.params.token !== db.partnerToken) {
-    return res.status(404).send('Not found');
-  }
-
-  let uid = readCookie(req, COOKIE_UID);
-  if (!/^[a-f0-9]{10,24}$/.test(uid || '')) uid = crypto.randomBytes(8).toString('hex');
-  res.cookie(COOKIE_UID, uid, {
-    maxAge: 1000 * 60 * 60 * 24 * 365,
-    httpOnly: true,
-    sameSite: 'lax'
-  });
-
-  // أحدث جهاز يفتح الرابط هو الطرف التاني، واللي قبله بيرجع زائر
-  db.partnerUids = [uid];
-  db.partnerDevices = [deviceKey(req)];
-  await saveDb(db);
-
-  res.cookie(COOKIE_PARTNER, '1', {
-    maxAge: 1000 * 60 * 60 * 24 * 365,
-    httpOnly: true,
-    sameSite: 'lax'
-  });
-  res.redirect('/');
-}));
-
 /* ---------- رابط الدخول السري للمالك ---------- */
 
 app.get('/gate/:key', guard(async (req, res) => {
@@ -407,7 +378,7 @@ app.get('/gate/:key', guard(async (req, res) => {
   const db = loadDb();
   if (req.query.reset === 'partner') {
     db.partnerUids = [];
-    db.partnerDevices = [];
+    db.partnerIps = [];
     await saveDb(db);
   }
   const ip = clientIp(req);
