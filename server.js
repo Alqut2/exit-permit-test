@@ -12,6 +12,7 @@ const DATA_FILE = path.join(DATA_DIR, 'db.json');
 const COOKIE_PARTY = 'ep_party';
 const COOKIE_OWNER = 'ep_owner';
 const COOKIE_UID = 'ep_uid';
+const COOKIE_PARTNER = 'ep_partner';
 
 // مفتاح الدخول السري (رابط مش موجود في أي مكان في الموقع)
 const GATE_KEY = (process.env.GATE_KEY || '665e247380bddf511ba3').trim();
@@ -34,10 +35,11 @@ function loadDb() {
     const raw = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
     return {
       requests: Array.isArray(raw.requests) ? raw.requests : (Array.isArray(raw) ? raw : []),
-      ownerIps: Array.isArray(raw.ownerIps) ? raw.ownerIps : []
+      ownerIps: Array.isArray(raw.ownerIps) ? raw.ownerIps : [],
+      partnerUids: Array.isArray(raw.partnerUids) ? raw.partnerUids : []
     };
   } catch (e) {
-    return { requests: [], ownerIps: [] };
+    return { requests: [], ownerIps: [], partnerUids: [] };
   }
 }
 
@@ -127,26 +129,13 @@ function setOwnerCookies(res) {
   });
 }
 
-// يعرف مين اللي داخل: المالك (IP أو كوكي أو رابط سري) ولا الطرف التاني
+// يعرف مين اللي داخل: المالك (IP أو كوكي أو رابط سري)، أو الطرف التاني (أول جهاز غير المالك)، أو زائر
 function identify(req, res) {
   const db = loadDb();
   const ip = clientIp(req);
   const usableIp = !!ip && ip !== 'unknown' && !isPrivateIp(ip);
 
-  let owner = false;
-  if (readCookie(req, COOKIE_OWNER) === '1') owner = true;
-  else if (readCookie(req, COOKIE_PARTY) === 'a') owner = true; // كوكي النسخة القديمة
-  else if (usableIp && (ENV_OWNER_IPS.includes(ip) || db.ownerIps.includes(ip))) owner = true;
-
-  if (owner) {
-    setOwnerCookies(res);
-    if (usableIp && !db.ownerIps.includes(ip)) {
-      db.ownerIps.push(ip);
-      saveDb(db);
-    }
-  }
-
-  // معرّف ثابت لصاحب الجهاز (للطلبات)
+  // معرّف ثابت لصاحب الجهاز
   let uid = readCookie(req, COOKIE_UID);
   if (!/^[a-f0-9]{10,24}$/.test(uid || '')) uid = crypto.randomBytes(8).toString('hex');
   res.cookie(COOKIE_UID, uid, {
@@ -155,14 +144,72 @@ function identify(req, res) {
     sameSite: 'lax'
   });
 
-  return { db, ip, owner, role: owner ? 'owner' : 'other', uid };
+  let role = 'guest';
+  let via = '';
+
+  if (readCookie(req, COOKIE_OWNER) === '1') { role = 'owner'; via = 'owner-cookie'; }
+  else if (readCookie(req, COOKIE_PARTY) === 'a') { role = 'owner'; via = 'legacy-cookie'; }
+  else if (readCookie(req, COOKIE_PARTNER) === '1') { role = 'partner'; via = 'partner-cookie'; }
+  else if (usableIp && (ENV_OWNER_IPS.includes(ip) || db.ownerIps.includes(ip))) { role = 'owner'; via = 'ip'; }
+
+  if (role === 'owner') {
+    setOwnerCookies(res);
+    // نحفظ الـ IP بتاعه أول ما يتعرف عليه بالكوكي القديم (تليفونه) — القائمة بتكبر لوحدها
+    if (via === 'legacy-cookie' && usableIp && !db.ownerIps.includes(ip)) {
+      db.ownerIps.push(ip);
+      saveDb(db);
+    }
+  } else if (role === 'partner') {
+    if (!db.partnerUids.includes(uid)) {
+      if (!db.partnerUids.length) { db.partnerUids.push(uid); saveDb(db); }
+      else { role = 'guest'; via = 'partner-unknown'; }
+    }
+    if (role === 'partner') {
+      res.cookie(COOKIE_PARTNER, '1', {
+        maxAge: 1000 * 60 * 60 * 24 * 365,
+        httpOnly: true,
+        sameSite: 'lax'
+      });
+    }
+  } else {
+    // أول جهاز غير المالك بيبقى الطرف التاني
+    if (!db.partnerUids.length) {
+      db.partnerUids.push(uid);
+      saveDb(db);
+      role = 'partner';
+      via = 'first-other';
+      res.cookie(COOKIE_PARTNER, '1', {
+        maxAge: 1000 * 60 * 60 * 24 * 365,
+        httpOnly: true,
+        sameSite: 'lax'
+      });
+    }
+  }
+
+  return { db, ip, uid, role, owner: role === 'owner' };
+}
+
+function isPartyRole(role) {
+  return role === 'owner' || role === 'partner';
+}
+
+// الطرفين بيشوفوا طلبات بعض. الزائر بيشوف طلبه هو بس.
+function canSee(role, uid, item) {
+  if (isPartyRole(role)) return item.requester.party === 'owner' || item.requester.party === 'partner';
+  return item.requester.uid === uid;
 }
 
 /* ---------- الهوية ---------- */
 
 app.get('/api/me', (req, res) => {
-  const { owner, uid } = identify(req, res);
-  res.json({ role: owner ? 'owner' : 'other', isOwner: owner, uid });
+  const { role, uid } = identify(req, res);
+  res.json({
+    role,
+    uid,
+    isOwner: role === 'owner',
+    isPartner: role === 'partner',
+    isGuest: role === 'guest'
+  });
 });
 
 /* ---------- رابط الدخول السري للمالك ---------- */
@@ -170,6 +217,10 @@ app.get('/api/me', (req, res) => {
 app.get('/gate/:key', (req, res) => {
   if (req.params.key !== GATE_KEY) return res.status(404).send('Not found');
   const db = loadDb();
+  if (req.query.reset === 'partner') {
+    db.partnerUids = [];
+    saveDb(db);
+  }
   const ip = clientIp(req);
   if (ip && ip !== 'unknown' && !isPrivateIp(ip) && !db.ownerIps.includes(ip)) {
     db.ownerIps.push(ip);
@@ -187,7 +238,7 @@ app.post('/api/requests', (req, res) => {
 
   const requester = {
     uid,
-    role,
+    party: role,
     name: clean(b.requester && b.requester.name, 60),
     signature: cleanSignature(b.requester && b.requester.signature)
   };
@@ -215,33 +266,33 @@ app.post('/api/requests', (req, res) => {
 
 // المالك يشوف كل الطلبات. الطرف التاني يشوف طلباته هو بس.
 app.get('/api/requests', (req, res) => {
-  const { db, owner, uid } = identify(req, res);
-  const list = owner ? db.requests : db.requests.filter((r) => r.requester.uid === uid);
+  const { db, role, uid } = identify(req, res);
+  const list = db.requests.filter((r) => canSee(role, uid, r));
   res.json(list);
 });
 
 app.get('/api/requests/:id', (req, res) => {
-  const { db, owner, uid } = identify(req, res);
+  const { db, role, uid } = identify(req, res);
   const item = db.requests.find((r) => r.id === req.params.id.toUpperCase());
-  if (!item) return res.status(404).json({ error: 'الطلب مش موجود' });
-  if (!owner && item.requester.uid !== uid) {
+  if (!item || !canSee(role, uid, item)) {
     return res.status(404).json({ error: 'الطلب مش موجود' });
   }
   res.json(item);
 });
 
 app.post('/api/requests/:id/approve', (req, res) => {
-  const { db, owner, uid } = identify(req, res);
-  if (!owner) return res.status(403).json({ error: 'الموافقة للمالك بس' });
+  const { db, role, uid } = identify(req, res);
+  if (!isPartyRole(role)) return res.status(403).json({ error: 'الموافقة للطرفين بس' });
 
   const item = db.requests.find((r) => r.id === req.params.id.toUpperCase());
-  if (!item) return res.status(404).json({ error: 'الطلب مش موجود' });
+  if (!item || !canSee(role, uid, item)) return res.status(404).json({ error: 'الطلب مش موجود' });
   if (item.status === 'approved') return res.status(409).json({ error: 'الطلب مختوم خلاص' });
   if (item.requester.uid === uid) return res.status(403).json({ error: 'مينفعش توافق على طلبك' });
+  if (item.requester.party === role) return res.status(403).json({ error: 'الطلب ده مش للطرف التاني' });
 
   const b = req.body || {};
   const approver = {
-    role: 'owner',
+    role,
     name: clean(b.approver && b.approver.name, 60),
     signature: cleanSignature(b.approver && b.approver.signature)
   };
@@ -256,12 +307,13 @@ app.post('/api/requests/:id/approve', (req, res) => {
 });
 
 app.post('/api/requests/:id/reject', (req, res) => {
-  const { db, owner, uid } = identify(req, res);
-  if (!owner) return res.status(403).json({ error: 'الرفض للمالك بس' });
+  const { db, role, uid } = identify(req, res);
+  if (!isPartyRole(role)) return res.status(403).json({ error: 'الرفض للطرفين بس' });
 
   const item = db.requests.find((r) => r.id === req.params.id.toUpperCase());
-  if (!item) return res.status(404).json({ error: 'الطلب مش موجود' });
+  if (!item || !canSee(role, uid, item)) return res.status(404).json({ error: 'الطلب مش موجود' });
   if (item.requester.uid === uid) return res.status(403).json({ error: 'مينفعش ترفض طلبك' });
+  if (item.requester.party === role) return res.status(403).json({ error: 'الطلب ده مش للطرف التاني' });
 
   item.status = 'rejected';
   item.rejectNote = clean(req.body && req.body.note, 200);

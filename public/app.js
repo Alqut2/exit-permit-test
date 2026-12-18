@@ -9,7 +9,7 @@ let listTimer = null;
 
 /* ---------- هوية الطرف (من السيرفر: كوكي أو IP) ---------- */
 
-let STATE = { role: 'other', isOwner: false, uid: '', ready: false };
+let STATE = { role: 'guest', isOwner: false, isPartner: false, uid: '', ready: false };
 
 async function loadMe() {
   try {
@@ -27,6 +27,14 @@ function me() {
 
 function isOwner() {
   return !!STATE.isOwner;
+}
+
+function isPartner() {
+  return !!STATE.isPartner;
+}
+
+function isParty() {
+  return isOwner() || isPartner();
 }
 
 /* ---------- أدوات ---------- */
@@ -160,7 +168,7 @@ async function openApprovals() {
   const canOpen = latest.status === 'approved';
 
   let hint = '';
-  if (latest.status === 'pending') hint = isOwner() ? 'لسه مستني الختم.' : 'مستني الموافقة. الحالة بتتحدّث لوحدها.';
+  if (latest.status === 'pending') hint = 'مستني الموافقة والختم. الحالة بتتحدّث لوحدها.';
   else if (latest.status === 'rejected') hint = 'تم رفض طلب الخروج.' + (latest.rejectNote ? ' ' + latest.rejectNote : '');
   else hint = 'دوس على الطلب تشوف العقد المختوم وتنزّل الصورة.';
 
@@ -233,12 +241,12 @@ function cardHtml(r) {
 async function loadList() {
   const res = await fetch('/api/requests');
   const all = await res.json();
-  const owner = isOwner();
+  const party = isParty();
   const m = me();
-  const inbox = owner ? all.filter((r) => r.requester.uid !== m && r.status === 'pending') : [];
+  const inbox = party ? all.filter((r) => r.requester.uid !== m && r.status === 'pending') : [];
   const sent = all.filter((r) => r.requester.uid === m);
 
-  document.getElementById('inbox-section').classList.toggle('hidden', !owner);
+  document.getElementById('inbox-section').classList.toggle('hidden', !party);
   document.getElementById('count-pill').textContent = all.length + ' طلب';
   document.getElementById('inbox-count').textContent = inbox.length;
   document.getElementById('sent-count').textContent = sent.length;
@@ -310,7 +318,7 @@ async function openDetail(req) {
   const m = me();
   const sealed = req.status === 'approved';
   const isMine = req.requester.uid === m;
-  const canApprove = isOwner() && !isMine && req.status === 'pending';
+  const canApprove = isParty() && !isMine && req.status === 'pending';
 
   document.getElementById('d-status-wrap').innerHTML = pillFor(req.status);
   document.getElementById('d-id-approve').textContent = '#' + req.id;
