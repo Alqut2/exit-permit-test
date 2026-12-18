@@ -1,0 +1,503 @@
+@font-face {
+  font-family: 'Cairo';
+  src: url('/fonts/cairo-arabic.woff2') format('woff2');
+  font-weight: 200 900;
+  font-display: swap;
+}
+
+:root {
+  --pink: #ff4d6d;
+  --pink-light: #ff758c;
+  --pink-deep: #d81b60;
+  --pink-soft: #ffe4e1;
+  --pink-bg: #fff0f5;
+  --pink-ghost: #fffafb;
+  --pink-line: #ffb3c1;
+  --shadow: 0 10px 25px rgba(255, 77, 109, 0.15);
+  --shadow-soft: 0 4px 10px rgba(216, 27, 96, 0.08);
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  background-color: var(--pink-bg);
+  font-family: 'Cairo', 'Segoe UI', Tahoma, sans-serif;
+  color: #5a4042;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 0 0 8px;
+}
+
+/* ---------- الهيدر ---------- */
+header {
+  margin-top: 2vh;
+  padding: 0 16px;
+}
+
+.logo {
+  font-size: 2.4rem;
+  font-weight: 900;
+  color: var(--pink);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  text-shadow: 0 4px 10px rgba(255, 77, 109, 0.2);
+  line-height: 1.15;
+}
+
+.logo .x {
+  font-size: 1.7rem;
+  color: var(--pink-deep);
+  opacity: 0.75;
+  font-weight: 700;
+}
+
+.tagline {
+  margin-top: 6px;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: #ff8fa3;
+  letter-spacing: 0.2px;
+}
+
+main {
+  flex-grow: 1;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 18px 14px 10px;
+  gap: 14px;
+}
+
+/* ---------- الكروت ---------- */
+.card {
+  background: #fff;
+  border: 2px solid rgba(255, 77, 109, 0.1);
+  border-radius: 20px;
+  box-shadow: var(--shadow);
+  width: 100%;
+  max-width: 460px;
+  padding: 22px 18px;
+}
+
+.card.narrow {
+  max-width: 420px;
+}
+
+.card h2 {
+  color: var(--pink-deep);
+  font-size: 1.25rem;
+  font-weight: 900;
+  margin-bottom: 4px;
+}
+
+.card .sub {
+  color: #a8808b;
+  font-size: 0.85rem;
+  font-weight: 600;
+  margin-bottom: 16px;
+}
+
+/* ---------- الزراير ---------- */
+button {
+  font-family: 'Cairo', sans-serif;
+  font-size: 1.05rem;
+  font-weight: 700;
+  border: none;
+  border-radius: 25px;
+  padding: 14px 26px;
+  cursor: pointer;
+  transition: transform 0.18s, box-shadow 0.18s, opacity 0.18s;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+button:active {
+  transform: scale(0.97);
+}
+
+button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  transform: none;
+}
+
+.btn-primary {
+  background: linear-gradient(45deg, var(--pink), var(--pink-light));
+  color: #fff;
+  box-shadow: 0 5px 15px rgba(255, 77, 109, 0.4);
+}
+
+.btn-primary:hover:not(:disabled) {
+  transform: scale(1.03);
+}
+
+.btn-secondary {
+  background: #fff;
+  color: var(--pink);
+  border: 2px solid var(--pink);
+  box-shadow: 0 5px 15px rgba(255, 77, 109, 0.1);
+}
+
+.btn-secondary:hover:not(:disabled) {
+  transform: scale(1.03);
+}
+
+.btn-ghost {
+  background: var(--pink-soft);
+  color: var(--pink-deep);
+  border: 1px dashed var(--pink-line);
+  font-size: 0.9rem;
+  padding: 9px 18px;
+  border-radius: 20px;
+}
+
+.btn-block {
+  width: 100%;
+}
+
+.btn-row {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.btn-row > button {
+  flex: 1 1 140px;
+}
+
+.btn-row.col {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.btn-row.col > button {
+  flex: 0 0 auto;
+  width: 100%;
+}
+
+/* ---------- الفورم ---------- */
+.field {
+  text-align: right;
+  margin-bottom: 14px;
+}
+
+.field label {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--pink-deep);
+  font-weight: 700;
+  font-size: 0.92rem;
+}
+
+.field input,
+.field textarea {
+  width: 100%;
+  padding: 12px;
+  border: 2px solid var(--pink-soft);
+  border-radius: 12px;
+  font-family: 'Cairo', sans-serif;
+  font-size: 1rem;
+  color: #7a2b44;
+  background-color: var(--pink-ghost);
+  outline: none;
+  text-align: right;
+}
+
+.field input::placeholder,
+.field textarea::placeholder {
+  color: #d9a7b4;
+}
+
+.field input:focus,
+.field textarea:focus {
+  border-color: var(--pink);
+}
+
+.field textarea {
+  min-height: 84px;
+  resize: vertical;
+  line-height: 1.6;
+}
+
+.grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.grid-3 {
+  display: grid;
+  grid-template-columns: 1.4fr 0.8fr 0.8fr;
+  gap: 10px;
+}
+
+/* ---------- كانفس التوقيع ---------- */
+.sign-wrap {
+  position: relative;
+  background: var(--pink-ghost);
+  border: 2px dashed var(--pink-line);
+  border-radius: 14px;
+  overflow: hidden;
+}
+
+.sign-wrap canvas {
+  display: block;
+  width: 100%;
+  height: 150px;
+  touch-action: none;
+  cursor: crosshair;
+}
+
+.sign-hint {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #e3aebb;
+  font-size: 0.9rem;
+  font-weight: 700;
+  pointer-events: none;
+}
+
+.sign-hint.hide {
+  display: none;
+}
+
+.sign-tools {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 8px;
+  gap: 10px;
+}
+
+.sign-tools .note {
+  font-size: 0.78rem;
+  color: #bb8e9a;
+  font-weight: 600;
+}
+
+/* ---------- الحالة / الشرائط ---------- */
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: var(--pink-soft);
+  color: #b60e3d;
+  padding: 4px 12px;
+  border-radius: 20px;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.pill.ok {
+  background: #e6f7ee;
+  color: #1b7a4b;
+}
+
+.pill.no {
+  background: #f1eef2;
+  color: #7a6b72;
+}
+
+.notice {
+  background: #fff8e1;
+  border: 1px solid #ffecb3;
+  color: #a9691a;
+  padding: 10px 14px;
+  border-radius: 12px;
+  font-size: 0.85rem;
+  font-weight: 700;
+  line-height: 1.6;
+  text-align: right;
+}
+
+.notice.error {
+  background: #ffeef1;
+  border-color: #ffc9d4;
+  color: #c2185b;
+}
+
+.hidden {
+  display: none !important;
+}
+
+/* ---------- قائمة الطلبات ---------- */
+.req-card {
+  background: #fff;
+  border: 2px dashed var(--pink-line);
+  border-radius: 16px;
+  padding: 14px;
+  text-align: right;
+  box-shadow: var(--shadow-soft);
+  cursor: pointer;
+  transition: transform 0.15s, border-color 0.15s;
+  width: 100%;
+  max-width: 460px;
+}
+
+.req-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--pink);
+}
+
+.req-card .top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.req-card .who {
+  font-weight: 900;
+  color: var(--pink-deep);
+  font-size: 1.02rem;
+}
+
+.req-card .why {
+  color: #7b6a70;
+  font-size: 0.88rem;
+  line-height: 1.6;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.req-card .meta {
+  margin-top: 8px;
+  color: #bda2ab;
+  font-size: 0.75rem;
+  font-weight: 600;
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.empty {
+  color: #c79aa8;
+  font-weight: 700;
+  font-size: 0.92rem;
+  padding: 26px 10px;
+  line-height: 1.8;
+}
+
+/* ---------- صفحة العقد ---------- */
+.paper-wrap {
+  width: 100%;
+  max-width: 620px;
+  background: #fff;
+  border-radius: 18px;
+  box-shadow: var(--shadow);
+  padding: 10px;
+}
+
+.paper-wrap canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 10px;
+}
+
+.steps {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+  margin-bottom: 6px;
+  flex-wrap: wrap;
+}
+
+.step {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: #c79aa8;
+  background: #fff;
+  border: 1px solid #ffe0e6;
+  border-radius: 20px;
+  padding: 4px 10px;
+}
+
+.step.on {
+  color: #fff;
+  background: linear-gradient(45deg, var(--pink), var(--pink-light));
+  border-color: transparent;
+}
+
+.waiting {
+  font-size: 2.4rem;
+  margin: 6px 0;
+  animation: pulse 2s infinite;
+}
+
+@keyframes pulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.08); }
+}
+
+footer {
+  color: #ff8fa3;
+  font-size: 0.85rem;
+  font-weight: 700;
+  padding: 10px 16px 4px;
+  flex-shrink: 0;
+}
+
+@media (max-width: 420px) {
+  .logo { font-size: 2rem; }
+  .card { padding: 18px 14px; }
+  .grid-3 { grid-template-columns: 1fr 1fr; }
+}
+
+@media print {
+  body { background: #fff; }
+  header, footer, .no-print { display: none !important; }
+  main { padding: 0; }
+  .paper-wrap { box-shadow: none; padding: 0; max-width: 100%; }
+  .paper-wrap canvas { width: 100%; }
+}
+
+/* ---------- صور الختم ---------- */
+.hero-seal {
+  width: 92px;
+  height: 92px;
+  display: block;
+  margin: 0 auto 8px;
+  filter: drop-shadow(0 6px 14px rgba(255, 77, 109, 0.18));
+}
+
+.waiting-seal {
+  width: 84px;
+  height: 84px;
+  display: block;
+  margin: 4px auto 10px;
+  animation: sealPulse 2.4s ease-in-out infinite;
+}
+
+.waiting-seal.dim {
+  opacity: 0.4;
+  animation: none;
+}
+
+@keyframes sealPulse {
+  0%, 100% { transform: scale(1) rotate(0deg); }
+  50% { transform: scale(1.06) rotate(-4deg); }
+}

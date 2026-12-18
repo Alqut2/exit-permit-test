@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#ff4d6d">
+  <title>تصريح خروج من المنزل</title>
+  <link rel="icon" href="/seal.png">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+
+<body>
+  <header>
+    <h1 class="logo">تصريح<span class="x">✕</span>خروج</h1>
+    <div class="tagline">السلطة العليا وأمن الشات • قسم تصاريح الخروج المنزلي</div>
+  </header>
+
+  <main>
+    <!-- ١) البداية -->
+    <section class="card" id="home-screen">
+      <img src="/seal.png" alt="" class="hero-seal">
+      <h2>عايزة تخرجي من البيت؟</h2>
+      <p class="sub">املّي تصريح الخروج، وهو هيبص في السبب ويوافق ويختم.</p>
+      <div class="btn-row col">
+        <button class="btn-primary btn-block" onclick="showScreen('form-screen')">طلب خروج من المنزل</button>
+        <button class="btn-secondary btn-block hidden" id="last-request-btn">آخر طلب ليا</button>
+      </div>
+    </section>
+
+    <!-- ٢) الفورم -->
+    <section class="card hidden" id="form-screen">
+      <h2>طلب خروج من المنزل</h2>
+      <p class="sub">نموذج رقم 35 و 2 — نسخة هزار</p>
+
+      <form id="request-form" autocomplete="off">
+        <div class="field">
+          <label for="her-name">اسمك</label>
+          <input id="her-name" name="herName" type="text" maxlength="60" placeholder="اكتبي اسمك" required>
+        </div>
+
+        <div class="field">
+          <label for="day">الخروج يوم</label>
+          <input id="day" name="day" type="text" maxlength="20" placeholder="مثال: الجمعة">
+        </div>
+
+        <div class="field">
+          <label>الموافق</label>
+          <div class="grid-3">
+            <input id="dd" name="dd" type="text" inputmode="numeric" maxlength="2" placeholder="يوم">
+            <input id="mm" name="mm" type="text" inputmode="numeric" maxlength="2" placeholder="شهر">
+            <input type="text" value="2027" disabled>
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="from-time">في الساعة</label>
+          <input id="from-time" name="fromTime" type="text" maxlength="20" placeholder="مثال: 7 بالليل">
+        </div>
+
+        <div class="field">
+          <label for="reason">السبب</label>
+          <textarea id="reason" name="reason" maxlength="600" placeholder="اكتبي رايحة فين وليه" required></textarea>
+        </div>
+
+        <div class="field">
+          <label for="to-time">وينتهي التصريح في الساعة</label>
+          <input id="to-time" name="toTime" type="text" maxlength="20" placeholder="مثال: 11 بالليل">
+        </div>
+
+        <div class="field">
+          <label>توقيعك</label>
+          <div class="sign-wrap">
+            <canvas id="her-sign"></canvas>
+            <div class="sign-hint" id="her-sign-hint">وقّعي هنا بالإصبع أو بالماوس</div>
+          </div>
+          <div class="sign-tools">
+            <span class="note">التوقيع بيتحفظ مع الطلب</span>
+            <button type="button" class="btn-ghost" id="clear-her-sign">مسح التوقيع</button>
+          </div>
+        </div>
+
+        <div class="notice" id="form-error" style="margin-bottom:14px;display:none"></div>
+
+        <div class="btn-row">
+          <button type="submit" class="btn-primary" id="submit-btn">إرسال الطلب</button>
+          <button type="button" class="btn-secondary" onclick="showScreen('home-screen')">رجوع</button>
+        </div>
+      </form>
+    </section>
+
+    <!-- ٣) تم الإرسال -->
+    <section class="card hidden" id="sent-screen">
+      <img src="/seal.png" alt="" class="waiting-seal">
+      <h2>وصل الطلب</h2>
+      <p class="sub">الطلب رقم <b id="sent-id"></b> — مستني الموافقة والختم.</p>
+      <div class="notice" style="margin-bottom:14px">
+        اعملي حفظ للصفحة أو افتحيها من نفس اللينك تاني، وهتلاقي الرد عليها.
+      </div>
+      <div class="btn-row col">
+        <button type="button" class="btn-primary btn-block" id="sent-link">متابعة الطلب</button>
+        <button class="btn-secondary btn-block" onclick="showScreen('home-screen')">الرئيسية</button>
+      </div>
+    </section>
+  </main>
+
+  <footer>صنع بواسطة عبده القط</footer>
+
+  <script src="/sign.js"></script>
+  <script src="/app.js"></script>
+</body>
+
+</html>

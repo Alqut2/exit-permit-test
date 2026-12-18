@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#ff4d6d">
+  <title>الطلبات — تصريح خروج من المنزل</title>
+  <link rel="icon" href="/seal.png">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+
+<body>
+  <header>
+    <h1 class="logo">الطلبات<span class="x">✕</span>أمن الشات</h1>
+    <div class="tagline">صفحته هو • الطلبات اللي مستنية الموافقة والختم</div>
+  </header>
+
+  <main>
+    <!-- قائمة الطلبات -->
+    <section id="list-screen" style="width:100%;display:flex;flex-direction:column;align-items:center;gap:12px">
+      <div style="width:100%;max-width:460px;display:flex;justify-content:space-between;align-items:center;gap:8px">
+        <span class="pill" id="count-pill">0 طلب</span>
+        <button class="btn-ghost" id="refresh-btn">تحديث</button>
+      </div>
+      <div id="list" style="width:100%;display:flex;flex-direction:column;align-items:center;gap:12px"></div>
+    </section>
+
+    <!-- تفاصيل الطلب -->
+    <section id="detail-screen" class="hidden" style="width:100%;display:flex;flex-direction:column;align-items:center;gap:12px">
+      <div style="width:100%;max-width:460px;display:flex;justify-content:space-between;align-items:center">
+        <span id="d-status-wrap"><span class="pill">بانتظار الموافقة</span></span>
+        <button class="btn-ghost" onclick="backToList()">رجوع للطلبات</button>
+      </div>
+
+      <div class="card" style="text-align:right">
+        <h2>طلب <span id="d-id"></span></h2>
+        <p class="sub">هي اللي كتبت الحتة دي — وانت بتكتب حتتك وتختم.</p>
+
+        <div class="field">
+          <label for="d-her">اسمها</label>
+          <input id="d-her" type="text" maxlength="60">
+        </div>
+
+        <div class="field">
+          <label for="d-day">الخروج يوم</label>
+          <input id="d-day" type="text" maxlength="20" placeholder="مثال: الجمعة">
+        </div>
+
+        <div class="field">
+          <label>الموافق</label>
+          <div class="grid-3">
+            <input id="d-dd" type="text" inputmode="numeric" maxlength="2" placeholder="يوم">
+            <input id="d-mm" type="text" inputmode="numeric" maxlength="2" placeholder="شهر">
+            <input type="text" value="2027" disabled>
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="d-from">في الساعة</label>
+          <input id="d-from" type="text" maxlength="20">
+        </div>
+
+        <div class="field">
+          <label for="d-reason">السبب</label>
+          <textarea id="d-reason" maxlength="600"></textarea>
+        </div>
+
+        <div class="field">
+          <label for="d-to">وينتهي التصريح في الساعة</label>
+          <input id="d-to" type="text" maxlength="20">
+        </div>
+
+        <div class="field">
+          <label for="d-his">اسمك انت (الموقّع)</label>
+          <input id="d-his" type="text" maxlength="60" placeholder="اسمك">
+        </div>
+
+        <div class="field">
+          <label>توقيعك</label>
+          <div class="sign-wrap">
+            <canvas id="his-sign"></canvas>
+            <div class="sign-hint" id="his-sign-hint">وقّع هنا بالإصبع أو بالماوس</div>
+          </div>
+          <div class="sign-tools">
+            <span class="note">التوقيع بيظهر على التصريح</span>
+            <button type="button" class="btn-ghost" id="clear-his-sign">مسح التوقيع</button>
+          </div>
+        </div>
+
+        <div class="notice" id="d-error" style="margin-bottom:14px;display:none"></div>
+
+        <div class="btn-row">
+          <button class="btn-primary" id="approve-btn">اختم وابعت</button>
+          <button class="btn-secondary" id="reject-btn">ارفض</button>
+        </div>
+      </div>
+
+      <div style="width:100%;max-width:620px">
+        <p class="sub" style="margin-bottom:6px">معاينة التصريح</p>
+        <div class="paper-wrap">
+          <canvas id="preview-canvas"></canvas>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>صنع بواسطة عبده القط</footer>
+
+  <script src="/sign.js"></script>
+  <script src="/contract.js"></script>
+  <script src="/admin.js"></script>
+</body>
+
+</html>

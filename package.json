@@ -1,0 +1,13 @@
+{
+  "name": "exit-permit",
+  "version": "1.0.0",
+  "private": true,
+  "description": "تصريح خروج من المنزل — موقع هزار بين صاحبين",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "express": "^4.19.2"
+  }
+}

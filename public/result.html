@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#ff4d6d">
+  <title>طلبي — تصريح خروج من المنزل</title>
+  <link rel="icon" href="/seal.png">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+
+<body>
+  <header>
+    <h1 class="logo">تصريح<span class="x">✕</span>خروج</h1>
+    <div class="tagline">السلطة العليا وأمن الشات • قسم تصاريح الخروج المنزلي</div>
+  </header>
+
+  <main>
+    <div class="steps no-print">
+      <span class="step on">١ طلبتي</span>
+      <span class="step" id="step-2">٢ الموافقة</span>
+      <span class="step" id="step-3">٣ الختم والصورة</span>
+    </div>
+
+    <section class="card narrow hidden" id="loading-screen">
+      <p class="empty">بنجيب الطلب...</p>
+    </section>
+
+    <section class="card narrow hidden" id="pending-screen">
+      <img src="/seal.png" alt="" class="waiting-seal">
+      <h2>طلبك مستني الموافقة</h2>
+      <p class="sub">رقم الطلب <b id="p-id"></b></p>
+      <div class="notice" style="text-align:right;margin-bottom:14px" id="p-summary"></div>
+      <p class="sub" style="margin-bottom:0">الصفحة دي بتتحدث لوحدها كل شوية، سيبيها مفتوحة.</p>
+    </section>
+
+    <section class="card narrow hidden" id="rejected-screen">
+      <img src="/seal.png" alt="" class="waiting-seal dim">
+      <h2>الطلب اترفض</h2>
+      <p class="sub" id="rej-note">مفيش خروج النهاردة.</p>
+    </section>
+
+    <section class="card narrow hidden" id="missing-screen">
+      <img src="/seal.png" alt="" class="waiting-seal dim">
+      <h2>الطلب مش موجود</h2>
+      <p class="sub">يمكن اللينك غلط أو الطلب اتمسح.</p>
+    </section>
+
+    <section class="hidden" id="approved-screen" style="width:100%;display:flex;flex-direction:column;align-items:center;gap:12px">
+      <div class="card narrow no-print" style="padding:14px">
+        <span class="pill ok">✓ تمت الموافقة والختم</span>
+        <p class="sub" style="margin:8px 0 0">التصريح جاهز — نزّليه صورة على تليفونك.</p>
+      </div>
+
+      <div class="paper-wrap">
+        <canvas id="contract-canvas"></canvas>
+      </div>
+
+      <div class="btn-row no-print" style="width:100%;max-width:620px">
+        <button class="btn-primary" id="download-btn">تنزيل صورة</button>
+        <button class="btn-secondary" onclick="window.print()">طباعة</button>
+      </div>
+      <p class="sub no-print" style="max-width:520px">لو التحميل مفتحش على الآيفون، اضغطي مطوّل على الصورة واختاري «حفظ في الصور».</p>
+    </section>
+  </main>
+
+  <footer>صنع بواسطة عبده القط</footer>
+
+  <script src="/contract.js"></script>
+  <script src="/result.js"></script>
+</body>
+
+</html>
