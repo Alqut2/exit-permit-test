@@ -12,10 +12,6 @@ const app = express();
 app.use(express.json({ limit: '4mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
-// صفحات ثابتة
-app.get('/admin', (req, res) => res.sendFile(path.join(__dirname, 'public', 'admin.html')));
-app.get('/r/:id', (req, res) => res.sendFile(path.join(__dirname, 'public', 'result.html')));
-
 function loadAll() {
   try {
     return JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
@@ -33,15 +29,15 @@ function saveAll(list) {
 
 function makeId() {
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  let s = '';
   const bytes = crypto.randomBytes(6);
+  let s = '';
   for (let i = 0; i < 6; i++) s += alphabet[bytes[i] % alphabet.length];
   return s;
 }
 
-function clean(v, max = 300) {
+function clean(v, max) {
   if (typeof v !== 'string') return '';
-  return v.replace(/\s+/g, ' ').trim().slice(0, max);
+  return v.replace(/\s+/g, ' ').trim().slice(0, max || 300);
 }
 
 function cleanSignature(v) {
@@ -51,23 +47,31 @@ function cleanSignature(v) {
   return v;
 }
 
-// ---------- طلباتها ----------
+function cleanPermit(p) {
+  p = p || {};
+  return {
+    day: clean(p.day, 20),
+    dd: clean(p.dd, 2),
+    mm: clean(p.mm, 2),
+    year: '2027',
+    fromTime: clean(p.fromTime, 20),
+    toTime: clean(p.toTime, 20),
+    reason: clean(p.reason, 600)
+  };
+}
 
+// ---------- إرسال طلب ----------
 app.post('/api/requests', (req, res) => {
   const b = req.body || {};
-  const her = { name: clean(b.her && b.her.name, 60), signature: cleanSignature(b.her && b.her.signature) };
-  if (!her.name) return res.status(400).json({ error: 'اكتب اسمك الأول' });
-  if (!her.signature) return res.status(400).json({ error: 'لازم توقّع الأول' });
-
-  const permit = {
-    day: clean(b.permit && b.permit.day, 20),
-    dd: clean(b.permit && b.permit.dd, 2),
-    mm: clean(b.permit && b.permit.mm, 2),
-    year: '2027',
-    fromTime: clean(b.permit && b.permit.fromTime, 20),
-    toTime: clean(b.permit && b.permit.toTime, 20),
-    reason: clean(b.permit && b.permit.reason, 600)
+  const version = b.version === 'B' ? 'B' : 'A';
+  const requester = {
+    name: clean(b.requester && b.requester.name, 60),
+    signature: cleanSignature(b.requester && b.requester.signature)
   };
+  if (!requester.name) return res.status(400).json({ error: 'اكتب اسمك الأول' });
+  if (!requester.signature) return res.status(400).json({ error: 'لازم توقّع الأول' });
+
+  const permit = cleanPermit(b.permit);
   if (!permit.reason) return res.status(400).json({ error: 'اكتب سبب الخروج' });
 
   const all = loadAll();
@@ -75,52 +79,54 @@ app.post('/api/requests', (req, res) => {
     id: makeId(),
     createdAt: new Date().toISOString(),
     status: 'pending',
-    her,
-    him: { name: '', signature: '' },
+    version,
+    requester,
+    approver: { name: '', signature: '' },
     permit,
     sealedAt: null,
     rejectNote: ''
   };
   all.unshift(item);
   saveAll(all);
-  res.json({ ok: true, id: item.id });
+  res.json({ ok: true, id: item.id, version });
 });
 
 app.get('/api/requests', (req, res) => {
-  const all = loadAll();
-  res.json(all);
+  res.json(loadAll());
 });
 
 app.get('/api/requests/:id', (req, res) => {
-  const item = loadAll().find(r => r.id === req.params.id);
+  const item = loadAll().find(r => r.id === req.params.id.toUpperCase());
   if (!item) return res.status(404).json({ error: 'الطلب مش موجود' });
   res.json(item);
 });
 
-// ---------- موافقته ----------
-
+// ---------- الموافقة والختم ----------
 app.post('/api/requests/:id/approve', (req, res) => {
   const all = loadAll();
-  const item = all.find(r => r.id === req.params.id);
+  const item = all.find(r => r.id === req.params.id.toUpperCase());
   if (!item) return res.status(404).json({ error: 'الطلب مش موجود' });
   if (item.status === 'approved') return res.status(409).json({ error: 'الطلب مختوم خلاص' });
 
   const b = req.body || {};
-  const him = { name: clean(b.him && b.him.name, 60), signature: cleanSignature(b.him && b.him.signature) };
-  if (!him.name) return res.status(400).json({ error: 'اكتب اسمك' });
-  if (!him.signature) return res.status(400).json({ error: 'لازم توقّع الأول' });
-
-  const p = b.permit || {};
-  item.permit = {
-    day: clean(p.day, 20) || item.permit.day,
-    dd: clean(p.dd, 2) || item.permit.dd,
-    mm: clean(p.mm, 2) || item.permit.mm,
-    year: '2027',
-    fromTime: clean(p.fromTime, 20) || item.permit.fromTime,
-    toTime: clean(p.toTime, 20) || item.permit.toTime,
-    reason: clean(p.reason, 600) || item.permit.reason
+  const approver = {
+    name: clean(b.approver && b.approver.name, 60),
+    signature: cleanSignature(b.approver && b.approver.signature)
   };
-  item.him = him;
+  if (!approver.name) return res.status(400).json({ error: 'اكتب اسمك' });
+  if (!approver.signature) return res.status(400).json({ error: 'لازم توقّع الأول' });
+
+  const p = cleanPermit(b.permit);
+  item.permit = {
+    day: p.day || item.permit.day,
+    dd: p.dd || item.permit.dd,
+    mm: p.mm || item.permit.mm,
+    year: '2027',
+    fromTime: p.fromTime || item.permit.fromTime,
+    toTime: p.toTime || item.permit.toTime,
+    reason: p.reason || item.permit.reason
+  };
+  item.approver = approver;
   item.status = 'approved';
   item.sealedAt = new Date().toISOString();
   saveAll(all);
@@ -129,7 +135,7 @@ app.post('/api/requests/:id/approve', (req, res) => {
 
 app.post('/api/requests/:id/reject', (req, res) => {
   const all = loadAll();
-  const item = all.find(r => r.id === req.params.id);
+  const item = all.find(r => r.id === req.params.id.toUpperCase());
   if (!item) return res.status(404).json({ error: 'الطلب مش موجود' });
   item.status = 'rejected';
   item.rejectNote = clean(req.body && req.body.note, 200);
@@ -137,10 +143,12 @@ app.post('/api/requests/:id/reject', (req, res) => {
   res.json({ ok: true, item });
 });
 
+// روابط قديمة تتحول للصفحة الواحدة
+app.get('/admin', (req, res) => res.redirect('/#list'));
+app.get('/r/:id', (req, res) => res.redirect('/?req=' + encodeURIComponent(req.params.id)));
+
 app.listen(PORT, () => {
   console.log('');
   console.log('  تصريح خروج من المنزل شغّال على:  http://localhost:' + PORT);
-  console.log('  صفحتها هي:                        http://localhost:' + PORT + '/');
-  console.log('  صفحته هو (الطلبات):               http://localhost:' + PORT + '/admin');
   console.log('');
 });

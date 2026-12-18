@@ -17,66 +17,78 @@
   </header>
 
   <main>
-    <!-- ١) البداية -->
+    <!-- ١) الرئيسية -->
     <section class="card" id="home-screen">
       <img src="/seal.png" alt="" class="hero-seal">
-      <h2>عايزة تخرجي من البيت؟</h2>
-      <p class="sub">املّي تصريح الخروج، وهو هيبص في السبب ويوافق ويختم.</p>
+      <h2>أمن الشات بيخدمك</h2>
+      <p class="sub">طلب خروج، موافقة وختم، ونسخة مصوّرة على تليفونك.</p>
       <div class="btn-row col">
-        <button class="btn-primary btn-block" onclick="showScreen('form-screen')">طلب خروج من المنزل</button>
-        <button class="btn-secondary btn-block hidden" id="last-request-btn">آخر طلب ليا</button>
+        <button class="btn-primary btn-block" onclick="startRequest()">إرسال طلب</button>
+        <button class="btn-secondary btn-block" onclick="openCheck()">عرض الموافقة</button>
+        <button class="btn-secondary btn-block" onclick="openList()">عرض الطلبات</button>
       </div>
     </section>
 
-    <!-- ٢) الفورم -->
+    <!-- ٢) مين اللي خارج -->
+    <section class="card hidden" id="gender-screen">
+      <h2>مين اللي خارج من البيت؟</h2>
+      <p class="sub" id="gender-sub">اللي هيخرج هو اللي بيكتب الطلب ويوقّع، والتاني هو اللي بيوافق ويختم.</p>
+      <div class="btn-row col">
+        <button class="btn-primary btn-block" onclick="chooseGender('female')">أنثى</button>
+        <button class="btn-primary btn-block" onclick="chooseGender('male')">ذكر</button>
+        <button class="btn-ghost btn-block" onclick="showScreen('home-screen')">رجوع</button>
+      </div>
+    </section>
+
+    <!-- ٣) الفورم -->
     <section class="card hidden" id="form-screen">
-      <h2>طلب خروج من المنزل</h2>
-      <p class="sub">نموذج رقم 35 و 2 — نسخة هزار</p>
+      <h2 id="form-title">طلب خروج من المنزل</h2>
+      <p class="sub" id="form-sub">نموذج رقم 35 و 2 — نسخة هزار</p>
 
       <form id="request-form" autocomplete="off">
         <div class="field">
-          <label for="her-name">اسمك</label>
-          <input id="her-name" name="herName" type="text" maxlength="60" placeholder="اكتبي اسمك" required>
+          <label for="req-name">اسم اللي خارج</label>
+          <input id="req-name" type="text" maxlength="60" placeholder="اكتب اسمك" required>
         </div>
 
         <div class="field">
           <label for="day">الخروج يوم</label>
-          <input id="day" name="day" type="text" maxlength="20" placeholder="مثال: الجمعة">
+          <input id="day" type="text" maxlength="20" placeholder="مثال: الجمعة">
         </div>
 
         <div class="field">
           <label>الموافق</label>
           <div class="grid-3">
-            <input id="dd" name="dd" type="text" inputmode="numeric" maxlength="2" placeholder="يوم">
-            <input id="mm" name="mm" type="text" inputmode="numeric" maxlength="2" placeholder="شهر">
+            <input id="dd" type="text" inputmode="numeric" maxlength="2" placeholder="يوم">
+            <input id="mm" type="text" inputmode="numeric" maxlength="2" placeholder="شهر">
             <input type="text" value="2027" disabled>
           </div>
         </div>
 
         <div class="field">
           <label for="from-time">في الساعة</label>
-          <input id="from-time" name="fromTime" type="text" maxlength="20" placeholder="مثال: 7 بالليل">
+          <input id="from-time" type="text" maxlength="20" placeholder="مثال: 7 بالليل">
         </div>
 
         <div class="field">
           <label for="reason">السبب</label>
-          <textarea id="reason" name="reason" maxlength="600" placeholder="اكتبي رايحة فين وليه" required></textarea>
+          <textarea id="reason" maxlength="600" placeholder="اكتب رايح فين وليه" required></textarea>
         </div>
 
         <div class="field">
           <label for="to-time">وينتهي التصريح في الساعة</label>
-          <input id="to-time" name="toTime" type="text" maxlength="20" placeholder="مثال: 11 بالليل">
+          <input id="to-time" type="text" maxlength="20" placeholder="مثال: 11 بالليل">
         </div>
 
         <div class="field">
-          <label>توقيعك</label>
+          <label>توقيع اللي خارج</label>
           <div class="sign-wrap">
-            <canvas id="her-sign"></canvas>
-            <div class="sign-hint" id="her-sign-hint">وقّعي هنا بالإصبع أو بالماوس</div>
+            <canvas id="req-sign"></canvas>
+            <div class="sign-hint" id="req-sign-hint">وقّع هنا بالإصبع أو بالماوس</div>
           </div>
           <div class="sign-tools">
             <span class="note">التوقيع بيتحفظ مع الطلب</span>
-            <button type="button" class="btn-ghost" id="clear-her-sign">مسح التوقيع</button>
+            <button type="button" class="btn-ghost" id="clear-req-sign">مسح التوقيع</button>
           </div>
         </div>
 
@@ -89,17 +101,126 @@
       </form>
     </section>
 
-    <!-- ٣) تم الإرسال -->
+    <!-- ٤) تم الإرسال -->
     <section class="card hidden" id="sent-screen">
       <img src="/seal.png" alt="" class="waiting-seal">
       <h2>وصل الطلب</h2>
-      <p class="sub">الطلب رقم <b id="sent-id"></b> — مستني الموافقة والختم.</p>
-      <div class="notice" style="margin-bottom:14px">
-        اعملي حفظ للصفحة أو افتحيها من نفس اللينك تاني، وهتلاقي الرد عليها.
-      </div>
+      <p class="sub">رقم الطلب <b id="sent-id"></b> — مستني الموافقة والختم.</p>
+      <div class="notice" style="margin-bottom:14px" id="sent-hint"></div>
       <div class="btn-row col">
-        <button type="button" class="btn-primary btn-block" id="sent-link">متابعة الطلب</button>
+        <button class="btn-primary btn-block" id="sent-check-btn">عرض الموافقة</button>
         <button class="btn-secondary btn-block" onclick="showScreen('home-screen')">الرئيسية</button>
+      </div>
+    </section>
+
+    <!-- ٥) عرض الموافقة -->
+    <section class="card narrow hidden" id="check-screen">
+      <h2>عرض الموافقة</h2>
+      <p class="sub">اكتب رقم الطلب اللي معاك، أو اختار من آخر طلباتك.</p>
+      <div class="field">
+        <label for="check-code">رقم الطلب</label>
+        <input id="check-code" type="text" maxlength="8" placeholder="مثال: A5YT86" style="text-transform:uppercase">
+      </div>
+      <div class="btn-row" style="margin-bottom:12px">
+        <button class="btn-primary" id="check-btn">اعرض</button>
+        <button class="btn-secondary" onclick="showScreen('home-screen')">رجوع</button>
+      </div>
+      <div id="recent-chips" class="chips"></div>
+      <div class="notice error" id="check-error" style="display:none"></div>
+    </section>
+
+    <!-- ٦) كل الطلبات -->
+    <section id="list-screen" class="hidden" style="width:100%;display:flex;flex-direction:column;align-items:center;gap:12px">
+      <div style="width:100%;max-width:460px;display:flex;justify-content:space-between;align-items:center;gap:8px">
+        <span class="pill" id="count-pill">0 طلب</span>
+        <div style="display:flex;gap:8px">
+          <button class="btn-ghost" onclick="loadList()">تحديث</button>
+          <button class="btn-ghost" onclick="showScreen('home-screen')">الرئيسية</button>
+        </div>
+      </div>
+      <div id="list" style="width:100%;display:flex;flex-direction:column;align-items:center;gap:12px"></div>
+    </section>
+
+    <!-- ٧) تفاصيل طلب / الموافقة -->
+    <section id="detail-screen" class="hidden" style="width:100%;display:flex;flex-direction:column;align-items:center;gap:12px">
+      <div style="width:100%;max-width:460px;display:flex;justify-content:space-between;align-items:center">
+        <span id="d-status-wrap"><span class="pill">بانتظار الموافقة</span></span>
+        <button class="btn-ghost" onclick="backFromDetail()">رجوع</button>
+      </div>
+
+      <div class="card" id="approve-card" style="text-align:right">
+        <h2>طلب <span id="d-id"></span></h2>
+        <p class="sub" id="d-who"></p>
+
+        <div class="field">
+          <label for="d-req">اسم اللي خارج</label>
+          <input id="d-req" type="text" maxlength="60">
+        </div>
+
+        <div class="field">
+          <label for="d-day">الخروج يوم</label>
+          <input id="d-day" type="text" maxlength="20" placeholder="مثال: الجمعة">
+        </div>
+
+        <div class="field">
+          <label>الموافق</label>
+          <div class="grid-3">
+            <input id="d-dd" type="text" inputmode="numeric" maxlength="2" placeholder="يوم">
+            <input id="d-mm" type="text" inputmode="numeric" maxlength="2" placeholder="شهر">
+            <input type="text" value="2027" disabled>
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="d-from">في الساعة</label>
+          <input id="d-from" type="text" maxlength="20">
+        </div>
+
+        <div class="field">
+          <label for="d-reason">السبب</label>
+          <textarea id="d-reason" maxlength="600"></textarea>
+        </div>
+
+        <div class="field">
+          <label for="d-to">وينتهي التصريح في الساعة</label>
+          <input id="d-to" type="text" maxlength="20">
+        </div>
+
+        <div class="field">
+          <label for="d-name">اسم اللي بيوافق (الموقّع)</label>
+          <input id="d-name" type="text" maxlength="60" placeholder="اسمك">
+        </div>
+
+        <div class="field">
+          <label>توقيع اللي بيوافق</label>
+          <div class="sign-wrap">
+            <canvas id="appr-sign"></canvas>
+            <div class="sign-hint" id="appr-sign-hint">وقّع هنا بالإصبع أو بالماوس</div>
+          </div>
+          <div class="sign-tools">
+            <span class="note">التوقيع بيظهر على التصريح</span>
+            <button type="button" class="btn-ghost" id="clear-appr-sign">مسح التوقيع</button>
+          </div>
+        </div>
+
+        <div class="notice" id="d-error" style="margin-bottom:14px;display:none"></div>
+
+        <div class="btn-row">
+          <button class="btn-primary" id="approve-btn">اختم وابعت</button>
+          <button class="btn-secondary" id="reject-btn">ارفض</button>
+        </div>
+      </div>
+
+      <div style="width:100%;max-width:620px">
+        <p class="sub" style="margin-bottom:6px">التصريح</p>
+        <div class="paper-wrap">
+          <canvas id="contract-canvas"></canvas>
+        </div>
+        <div class="btn-row no-print" style="margin-top:12px" id="download-row">
+          <button class="btn-primary" id="download-btn">تنزيل صورة</button>
+          <button class="btn-secondary" onclick="window.print()">طباعة</button>
+        </div>
+        <p class="sub no-print" style="margin-top:8px">لو التحميل مفتحش على الآيفون، اضغط مطوّل على الصورة واختار «حفظ في الصور».</p>
       </div>
     </section>
   </main>
@@ -107,6 +228,7 @@
   <footer>صنع بواسطة عبده القط</footer>
 
   <script src="/sign.js"></script>
+  <script src="/contract.js"></script>
   <script src="/app.js"></script>
 </body>
 
