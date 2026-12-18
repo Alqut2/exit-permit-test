@@ -95,8 +95,12 @@ function isPrivateIp(ip) {
 }
 
 function clientIp(req) {
+  // آخر عنوان في السلسلة هو اللي حطه بروكسي الاستضافة (Render)، والباقي ممكن يكون متزوّر
   const xff = req.headers['x-forwarded-for'];
-  if (typeof xff === 'string' && xff.length) return xff.split(',')[0].trim();
+  if (typeof xff === 'string' && xff.length) {
+    const parts = xff.split(',').map((s) => s.trim()).filter(Boolean);
+    if (parts.length) return parts[parts.length - 1];
+  }
   return (req.socket && req.socket.remoteAddress) || 'unknown';
 }
 
