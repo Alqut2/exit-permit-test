@@ -281,7 +281,21 @@ function setOwnerCookies(res) {
   });
 }
 
-// يعرف مين اللي داخل: المالك (IP أو كوكي أو رابط سري)، أو الطرف التاني (رابط الدعوة)، أو زائر
+// نفس شبكة /24 بتاعت أي IP محفوظ للطرف التاني بتتحسب نفس الجهاز (الشبكات المتنقلة بتغيّر آخر رقم)
+function ipv4Subnet(ip) {
+  const m = String(ip || '').match(/^(\d{1,3}\.\d{1,3}\.\d{1,3})\.\d{1,3}$/);
+  return m ? m[1] : null;
+}
+
+function isPartnerIp(ip, list) {
+  if (!ip || !Array.isArray(list) || !list.length) return false;
+  if (list.includes(ip)) return true;
+  const sub = ipv4Subnet(ip);
+  if (!sub) return false;
+  return list.some((x) => ipv4Subnet(x) === sub);
+}
+
+// يعرف مين اللي داخل: المالك (IP أو كوكي أو رابط سري)، أو الطرف التاني (كوكي أو IP)، أو زائر
 async function identify(req, res) {
   const db = loadDb();
   const ip = clientIp(req);
@@ -315,13 +329,13 @@ async function identify(req, res) {
   // الطرف التاني: بالكوكي أو بالـ IP — زي المالك بالظبط، عشان لو الكوكيز اتمسحت يفضل معروف
   if (role !== 'owner') {
     const cookiePartner = readCookie(req, COOKIE_PARTNER) === '1' && db.partnerUids.includes(uid);
-    const ipPartner = usableIp && db.partnerIps.includes(ip);
+    const ipPartner = usableIp && isPartnerIp(ip, db.partnerIps);
 
     if (cookiePartner || ipPartner) {
       role = 'partner';
       if (usableIp && !db.partnerIps.includes(ip)) {
         db.partnerIps.push(ip);
-        db.partnerIps = db.partnerIps.slice(-5);
+        db.partnerIps = db.partnerIps.slice(-12);
         try { await saveDb(db); } catch (e) { /* مش هنوقف الصفحة عشان تسجيل الـ IP */ }
       }
       res.cookie(COOKIE_PARTNER, '1', {
