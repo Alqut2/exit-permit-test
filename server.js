@@ -29,25 +29,172 @@ app.use(express.json({ limit: '4mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
 /* ---------- التخزين ---------- */
+// الطلبات بتتحفظ في Upstash Redis (REST) عشان تفضل موجودة بعد النوم والريستارت.
+// لو المتغيّرات مش موجودة (تشغيل محلي) بنرجع لملف data/db.json.
+const STORE_URL = (process.env.UPSTASH_REDIS_REST_URL || '').replace(/\/+$/, '');
+const STORE_TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN || '';
+const STORE_KEY = (process.env.STORE_KEY || 'exit-permit:db').trim();
+const storeEnabled = !!(STORE_URL && STORE_TOKEN);
+const STORE_TIMEOUT_MS = 9000;
+const CACHE_MS = 3000;
 
-function loadDb() {
+let DB = null;
+let lastSync = 0;
+let storeError = null;
+
+function emptyDb() {
+  return { requests: [], ownerIps: [], partnerUids: [] };
+}
+
+function normalizeDb(raw) {
+  const d = raw || {};
+  return {
+    requests: Array.isArray(d.requests) ? d.requests : (Array.isArray(d) ? d : []),
+    ownerIps: Array.isArray(d.ownerIps) ? d.ownerIps : [],
+    partnerUids: Array.isArray(d.partnerUids) ? d.partnerUids : []
+  };
+}
+
+function readFileDb() {
   try {
-    const raw = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
-    return {
-      requests: Array.isArray(raw.requests) ? raw.requests : (Array.isArray(raw) ? raw : []),
-      ownerIps: Array.isArray(raw.ownerIps) ? raw.ownerIps : [],
-      partnerUids: Array.isArray(raw.partnerUids) ? raw.partnerUids : []
-    };
+    return normalizeDb(JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')));
   } catch (e) {
-    return { requests: [], ownerIps: [], partnerUids: [] };
+    return null;
   }
 }
 
-function saveDb(db) {
+function writeFileDb(db) {
   if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
   const tmp = DATA_FILE + '.tmp';
   fs.writeFileSync(tmp, JSON.stringify(db, null, 2), 'utf8');
   fs.renameSync(tmp, DATA_FILE);
+}
+
+async function storeCmd(cmd) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), STORE_TIMEOUT_MS);
+  try {
+    const r = await fetch(STORE_URL, {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer ' + STORE_TOKEN,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify(cmd),
+      signal: ctrl.signal
+    });
+    if (!r.ok) throw new Error('store HTTP ' + r.status);
+    const j = await r.json();
+    if (j && j.error) throw new Error('store error: ' + j.error);
+    return j ? j.result : null;
+  } catch (e) {
+    if (e.name === 'AbortError') throw new Error('store timeout');
+    throw e;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function storeRead() {
+  const raw = await storeCmd(['GET', STORE_KEY]);
+  if (!raw) return null;
+  return normalizeDb(JSON.parse(raw));
+}
+
+async function storeWrite(db) {
+  const res = await storeCmd(['SET', STORE_KEY, JSON.stringify(db)]);
+  if (res !== 'OK') throw new Error('store SET failed');
+}
+
+// بنقرا من المخزن قبل كل عملية (بكاش قصير جدًا) عشان أي نسخة جديدة تلاقي أحدث داتا
+async function refreshDb() {
+  if (!storeEnabled) {
+    if (!DB) DB = readFileDb() || emptyDb();
+    return DB;
+  }
+  if (DB && Date.now() - lastSync < CACHE_MS) return DB;
+  try {
+    const fromStore = await storeRead();
+    DB = fromStore || emptyDb();
+    lastSync = Date.now();
+    storeError = null;
+    return DB;
+  } catch (e) {
+    storeError = e;
+    throw e;
+  }
+}
+
+function loadDb() {
+  return DB || emptyDb();
+}
+
+async function saveDb(db) {
+  DB = db;
+  lastSync = Date.now();
+  if (storeEnabled) {
+    try {
+      await storeWrite(db);
+      storeError = null;
+    } catch (e) {
+      storeError = e;
+      throw e;
+    }
+    return;
+  }
+  writeFileDb(db);
+}
+
+async function initDb() {
+  if (!storeEnabled) {
+    DB = readFileDb() || emptyDb();
+    console.log('التخزين: ملف محلي (data/db.json)');
+    return;
+  }
+  try {
+    const fromStore = await storeRead();
+    if (fromStore) {
+      DB = fromStore;
+    } else {
+      const local = readFileDb();
+      DB = local || emptyDb();
+      await storeWrite(DB);
+      if (local && local.requests.length) {
+        console.log('اتنقل ' + local.requests.length + ' طلب من الملف للمخزن');
+      }
+    }
+    lastSync = Date.now();
+    console.log('التخزين: Upstash Redis');
+  } catch (e) {
+    storeError = e;
+    DB = readFileDb() || emptyDb();
+    console.error('فشل الاتصال بالمخزن: ' + e.message);
+  }
+}
+
+// كل راوت بيتنادى بعد التأكد إن الداتا محدثة، ولو المخزن وقع بنقول للمستخدم بصراحة
+function guard(handler) {
+  return async (req, res) => {
+    try {
+      await refreshDb();
+    } catch (e) {
+      return res.status(503).json({
+        error: 'المخزن مش متاح دلوقتي — الطلب ما اتحفظش. جرّب تاني بعد شوية.',
+        offline: true
+      });
+    }
+    try {
+      await handler(req, res);
+    } catch (e) {
+      console.error('خطأ في الطلب: ' + e.message);
+      if (!res.headersSent) {
+        res.status(503).json({
+          error: 'المخزن مش متاح دلوقتي — الطلب ما اتحفظش. جرّب تاني بعد شوية.',
+          offline: true
+        });
+      }
+    }
+  };
 }
 
 /* ---------- أدوات ---------- */
@@ -130,7 +277,7 @@ function setOwnerCookies(res) {
 }
 
 // يعرف مين اللي داخل: المالك (IP أو كوكي أو رابط سري)، أو الطرف التاني (أول جهاز غير المالك)، أو زائر
-function identify(req, res) {
+async function identify(req, res) {
   const db = loadDb();
   const ip = clientIp(req);
   const usableIp = !!ip && ip !== 'unknown' && !isPrivateIp(ip);
@@ -157,12 +304,14 @@ function identify(req, res) {
     // نحفظ الـ IP بتاعه أول ما يتعرف عليه بالكوكي القديم (تليفونه) — القائمة بتكبر لوحدها
     if (via === 'legacy-cookie' && usableIp && !db.ownerIps.includes(ip)) {
       db.ownerIps.push(ip);
-      saveDb(db);
+      try { await saveDb(db); } catch (e) { /* مش هنوقف الصفحة عشان تسجيل الـ IP */ }
     }
   } else if (role === 'partner') {
     if (!db.partnerUids.includes(uid)) {
-      if (!db.partnerUids.length) { db.partnerUids.push(uid); saveDb(db); }
-      else { role = 'guest'; via = 'partner-unknown'; }
+      if (!db.partnerUids.length) {
+        db.partnerUids.push(uid);
+        try { await saveDb(db); } catch (e) { /* نسيبها للطلب اللي جاي */ }
+      } else { role = 'guest'; via = 'partner-unknown'; }
     }
     if (role === 'partner') {
       res.cookie(COOKIE_PARTNER, '1', {
@@ -175,7 +324,7 @@ function identify(req, res) {
     // أول جهاز غير المالك بيبقى الطرف التاني
     if (!db.partnerUids.length) {
       db.partnerUids.push(uid);
-      saveDb(db);
+      try { await saveDb(db); } catch (e) { /* نسيبها للطلب اللي جاي */ }
       role = 'partner';
       via = 'first-other';
       res.cookie(COOKIE_PARTNER, '1', {
@@ -201,8 +350,8 @@ function canSee(role, uid, item) {
 
 /* ---------- الهوية ---------- */
 
-app.get('/api/me', (req, res) => {
-  const { role, uid } = identify(req, res);
+app.get('/api/me', guard(async (req, res) => {
+  const { role, uid } = await identify(req, res);
   res.json({
     role,
     uid,
@@ -210,30 +359,34 @@ app.get('/api/me', (req, res) => {
     isPartner: role === 'partner',
     isGuest: role === 'guest'
   });
-});
+}));
+
+app.get('/api/health', guard(async (req, res) => {
+  res.json({ ok: !storeError, store: storeEnabled ? 'upstash' : 'file', error: storeError ? storeError.message : null });
+}));
 
 /* ---------- رابط الدخول السري للمالك ---------- */
 
-app.get('/gate/:key', (req, res) => {
+app.get('/gate/:key', guard(async (req, res) => {
   if (req.params.key !== GATE_KEY) return res.status(404).send('Not found');
   const db = loadDb();
   if (req.query.reset === 'partner') {
     db.partnerUids = [];
-    saveDb(db);
+    await saveDb(db);
   }
   const ip = clientIp(req);
   if (ip && ip !== 'unknown' && !isPrivateIp(ip) && !db.ownerIps.includes(ip)) {
     db.ownerIps.push(ip);
-    saveDb(db);
+    await saveDb(db);
   }
   setOwnerCookies(res);
   res.redirect('/');
-});
+}));
 
 /* ---------- الطلبات ---------- */
 
-app.post('/api/requests', (req, res) => {
-  const { db, role, uid } = identify(req, res);
+app.post('/api/requests', guard(async (req, res) => {
+  const { db, role, uid } = await identify(req, res);
   const b = req.body || {};
 
   const requester = {
@@ -260,28 +413,28 @@ app.post('/api/requests', (req, res) => {
     rejectNote: ''
   };
   db.requests.unshift(item);
-  saveDb(db);
+  await saveDb(db);
   res.json({ ok: true, id: item.id, version: item.version });
-});
+}));
 
 // المالك يشوف كل الطلبات. الطرف التاني يشوف طلباته هو بس.
-app.get('/api/requests', (req, res) => {
-  const { db, role, uid } = identify(req, res);
+app.get('/api/requests', guard(async (req, res) => {
+  const { db, role, uid } = await identify(req, res);
   const list = db.requests.filter((r) => canSee(role, uid, r));
   res.json(list);
-});
+}));
 
-app.get('/api/requests/:id', (req, res) => {
-  const { db, role, uid } = identify(req, res);
+app.get('/api/requests/:id', guard(async (req, res) => {
+  const { db, role, uid } = await identify(req, res);
   const item = db.requests.find((r) => r.id === req.params.id.toUpperCase());
   if (!item || !canSee(role, uid, item)) {
     return res.status(404).json({ error: 'الطلب مش موجود' });
   }
   res.json(item);
-});
+}));
 
-app.post('/api/requests/:id/approve', (req, res) => {
-  const { db, role, uid } = identify(req, res);
+app.post('/api/requests/:id/approve', guard(async (req, res) => {
+  const { db, role, uid } = await identify(req, res);
   if (!isPartyRole(role)) return res.status(403).json({ error: 'الموافقة للطرفين بس' });
 
   const item = db.requests.find((r) => r.id === req.params.id.toUpperCase());
@@ -302,12 +455,12 @@ app.post('/api/requests/:id/approve', (req, res) => {
   item.approver = approver;
   item.status = 'approved';
   item.sealedAt = new Date().toISOString();
-  saveDb(db);
+  await saveDb(db);
   res.json({ ok: true, item });
-});
+}));
 
-app.post('/api/requests/:id/reject', (req, res) => {
-  const { db, role, uid } = identify(req, res);
+app.post('/api/requests/:id/reject', guard(async (req, res) => {
+  const { db, role, uid } = await identify(req, res);
   if (!isPartyRole(role)) return res.status(403).json({ error: 'الرفض للطرفين بس' });
 
   const item = db.requests.find((r) => r.id === req.params.id.toUpperCase());
@@ -317,16 +470,18 @@ app.post('/api/requests/:id/reject', (req, res) => {
 
   item.status = 'rejected';
   item.rejectNote = clean(req.body && req.body.note, 200);
-  saveDb(db);
+  await saveDb(db);
   res.json({ ok: true, item });
-});
+}));
 
 // روابط قديمة
 app.get('/admin', (req, res) => res.redirect('/'));
 app.get('/r/:id', (req, res) => res.redirect('/?req=' + encodeURIComponent(req.params.id)));
 
-app.listen(PORT, () => {
-  console.log('');
-  console.log('  تصريح خروج من المنزل شغّال على:  http://localhost:' + PORT);
-  console.log('');
+initDb().then(() => {
+  app.listen(PORT, () => {
+    console.log('');
+    console.log('  تصريح خروج من المنزل شغّال على:  http://localhost:' + PORT);
+    console.log('');
+  });
 });
