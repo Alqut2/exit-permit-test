@@ -9,7 +9,7 @@ let listTimer = null;
 
 /* ---------- هوية الطرف (من السيرفر: كوكي أو IP) ---------- */
 
-let STATE = { party: 'a', name: '', names: { a: 'عبد الله', b: 'سلمى' }, isGuest: false, ready: false };
+let STATE = { role: 'other', isOwner: false, uid: '', ready: false };
 
 async function loadMe() {
   try {
@@ -19,60 +19,14 @@ async function loadMe() {
       STATE = { ...d, ready: true };
     }
   } catch (e) { /* نكمل */ }
-  renderWho();
-}
-
-function names() {
-  return STATE.names || { a: 'عبد الله', b: 'سلمى' };
 }
 
 function me() {
-  return STATE.party;
+  return STATE.uid;
 }
 
-function other(p) {
-  return p === 'b' ? 'a' : 'b';
-}
-
-function isGuest() {
-  return !!STATE.isGuest;
-}
-
-function myName() {
-  return STATE.name || names()[me()] || '';
-}
-
-function renderWho() {
-  const el = document.getElementById('who-name');
-  if (el) el.textContent = myName() || '...';
-  const sub = document.getElementById('home-sub');
-  if (sub) {
-    sub.textContent = isGuest()
-      ? 'انت داخل كزائر — تقدر تبعت طلب، ومش هتشوف موافقات حد تاني.'
-      : 'انت ' + myName() + ' — والطرف التاني ' + names()[other(me())] + '.';
-  }
-}
-
-async function editNames() {
-  const n = names();
-  const a = prompt('اسم الطرف الأول:', n.a);
-  if (a === null) return;
-  const b = prompt('اسم الطرف التاني:', n.b);
-  if (b === null) return;
-  try {
-    const res = await fetch('/api/names', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ a: (a || n.a).trim() || n.a, b: (b || n.b).trim() || n.b })
-    });
-    if (res.ok) {
-      const d = await res.json();
-      STATE.names = d.names;
-      if (!isGuest()) STATE.name = d.names[me()];
-    }
-  } catch (e) { /* نكمل */ }
-  renderWho();
-  if (!document.getElementById('list-screen').classList.contains('hidden')) loadList();
+function isOwner() {
+  return !!STATE.isOwner;
 }
 
 /* ---------- أدوات ---------- */
@@ -140,13 +94,13 @@ function addMine(id) {
 /* ---------- إرسال طلب ---------- */
 
 function startRequest() {
-  const m = me();
-  document.getElementById('form-title').textContent = m === 'b' ? 'تصريح خروج صديقتي' : 'تصريح خروج صديقي';
-  document.getElementById('form-sub').textContent = m === 'b'
-    ? 'هي اللي خارجة — وهو اللي هيوافق ويختم'
-    : 'هو اللي خارج — وهي اللي هتوافق وتختم';
-  document.getElementById('req-name').value = names()[m];
-  document.getElementById('reason').placeholder = m === 'b' ? 'رايحة فين وليه' : 'رايح فين وليه';
+  const owner = isOwner();
+  document.getElementById('form-title').textContent = owner ? 'تصريح خروج صديقي' : 'تصريح خروج صديقتي';
+  document.getElementById('form-sub').textContent = owner
+    ? 'انت اللي خارج — والطرف التاني هو اللي بيوافق ويختم'
+    : 'هي اللي خارجة — وهو اللي هيوافق ويختم';
+  document.getElementById('req-name').value = '';
+  document.getElementById('reason').placeholder = owner ? 'رايح فين وليه' : 'رايحة فين وليه';
   document.getElementById('form-error').style.display = 'none';
   showScreen('form-screen');
 }
@@ -190,7 +144,7 @@ async function openApprovals() {
   try {
     const res = await fetch('/api/requests');
     const all = await res.json();
-    list = all.filter((r) => r.requester.party === me());
+    list = all.filter((r) => r.requester.uid === me());
   } catch (e) { /* نكمل */ }
 
   document.getElementById('ap-count').textContent = list.length + ' طلب';
@@ -206,7 +160,7 @@ async function openApprovals() {
   const canOpen = latest.status === 'approved';
 
   let hint = '';
-  if (latest.status === 'pending') hint = 'مستني موافقة ' + names()[other(me())] + '. الحالة بتتحدّث لوحدها.';
+  if (latest.status === 'pending') hint = isOwner() ? 'لسه مستني الختم.' : 'مستني الموافقة. الحالة بتتحدّث لوحدها.';
   else if (latest.status === 'rejected') hint = 'تم رفض طلب الخروج.' + (latest.rejectNote ? ' ' + latest.rejectNote : '');
   else hint = 'دوس على الطلب تشوف العقد المختوم وتنزّل الصورة.';
 
@@ -279,10 +233,12 @@ function cardHtml(r) {
 async function loadList() {
   const res = await fetch('/api/requests');
   const all = await res.json();
+  const owner = isOwner();
   const m = me();
-  const inbox = isGuest() ? [] : all.filter((r) => r.requester.party !== m && r.status === 'pending');
-  const sent = all.filter((r) => r.requester.party === m);
+  const inbox = owner ? all.filter((r) => r.requester.uid !== m && r.status === 'pending') : [];
+  const sent = all.filter((r) => r.requester.uid === m);
 
+  document.getElementById('inbox-section').classList.toggle('hidden', !owner);
   document.getElementById('count-pill').textContent = all.length + ' طلب';
   document.getElementById('inbox-count').textContent = inbox.length;
   document.getElementById('sent-count').textContent = sent.length;
@@ -353,8 +309,8 @@ async function openDetail(req) {
   current = req;
   const m = me();
   const sealed = req.status === 'approved';
-  const isMine = req.requester.party === m;
-  const canApprove = !isMine && req.status === 'pending';
+  const isMine = req.requester.uid === m;
+  const canApprove = isOwner() && !isMine && req.status === 'pending';
 
   document.getElementById('d-status-wrap').innerHTML = pillFor(req.status);
   document.getElementById('d-id-approve').textContent = '#' + req.id;
@@ -369,7 +325,7 @@ async function openDetail(req) {
   if (canApprove) {
     document.getElementById('d-who').textContent = versionText(req) + ' — دورك انت توافق وتختم.';
     document.getElementById('d-info').innerHTML = permitInfoHtml(req);
-    document.getElementById('d-name').value = names()[m];
+    document.getElementById('d-name').value = '';
     document.getElementById('d-name-label').textContent = 'اسمك انت (الموقّع)';
     apprPad.clear();
   } else {
@@ -380,8 +336,8 @@ async function openDetail(req) {
     if (req.status === 'approved') note = 'تمت الموافقة والختم. الصورة تحت جاهزة للتنزيل.';
     else if (req.status === 'rejected') note = 'تم رفض طلب الخروج.' + (req.rejectNote ? ' ' + req.rejectNote : '');
     else note = isMine
-      ? 'مستني موافقة ' + names()[other(m)] + '. الصفحة بتتحدّث لوحدها.'
-      : 'الطلب لسه بانتظار موافقة ' + names()[other(req.requester.party)] + '.';
+      ? 'مستني الموافقة. الصفحة بتتحدّث لوحدها.'
+      : 'الطلب لسه بانتظار الموافقة.';
     document.getElementById('st-note').textContent = note;
     document.getElementById('history-wrap').classList.toggle('hidden', !isMine);
     if (isMine) renderHistory(req.id);
@@ -415,7 +371,7 @@ async function renderHistory(activeId) {
   try {
     const res = await fetch('/api/requests');
     const all = await res.json();
-    const list = all.filter((r) => r.requester.party === me());
+    const list = all.filter((r) => r.requester.uid === me());
     if (!list.length) {
       box.innerHTML = '<p class="empty small">مفيش طلبات.</p>';
       return;
@@ -451,7 +407,6 @@ document.addEventListener('DOMContentLoaded', () => {
   reqPad = SignaturePad(document.getElementById('req-sign'), document.getElementById('req-sign-hint'));
   apprPad = SignaturePad(document.getElementById('appr-sign'), document.getElementById('appr-sign-hint'));
 
-  document.getElementById('who-edit').addEventListener('click', editNames);
   loadMe();
 
   document.getElementById('clear-req-sign').addEventListener('click', () => reqPad.clear());
@@ -504,8 +459,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
       addMine(data.id);
       document.getElementById('sent-id').textContent = data.id;
-      document.getElementById('sent-hint').innerHTML =
-        'دور ' + names()[other(me())] + ' دلوقتي — ابعتله الرقم ' + data.id + '.';
+      document.getElementById('sent-hint').textContent =
+        'الطلب مستني الموافقة والختم. تقدر تتابع حالته من «عرض الموافقة».';
       document.getElementById('sent-check-btn').onclick = () => openCheck(data.id);
       showScreen('sent-screen');
       document.getElementById('request-form').reset();

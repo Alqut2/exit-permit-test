@@ -1,4 +1,5 @@
-// تصريح خروج من المنزل — سيرفر محلي بسيط (Express + ملف JSON)
+// تصريح خروج من المنزل — سيرفر بسيط (Express + ملف JSON)
+// المالك بيتعرف عليه من IP أو كوكي المالك أو رابط الدخول السري.
 const express = require('express');
 const fs = require('fs');
 const path = require('path');
@@ -7,7 +8,19 @@ const crypto = require('crypto');
 const PORT = process.env.PORT || 3000;
 const DATA_DIR = path.join(__dirname, 'data');
 const DATA_FILE = path.join(DATA_DIR, 'db.json');
-const COOKIE = 'ep_party';
+
+const COOKIE_PARTY = 'ep_party';
+const COOKIE_OWNER = 'ep_owner';
+const COOKIE_UID = 'ep_uid';
+
+// مفتاح الدخول السري (رابط مش موجود في أي مكان في الموقع)
+const GATE_KEY = (process.env.GATE_KEY || '665e247380bddf511ba3').trim();
+
+// عناوين المالك: من متغيّر بيئة OWNER_IPS (مفصولة بفاصلة) + اللي محفوظ في الداتا
+const ENV_OWNER_IPS = (process.env.OWNER_IPS || '')
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean);
 
 const app = express();
 app.set('trust proxy', true);
@@ -21,11 +34,10 @@ function loadDb() {
     const raw = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
     return {
       requests: Array.isArray(raw.requests) ? raw.requests : (Array.isArray(raw) ? raw : []),
-      parties: raw.parties && typeof raw.parties === 'object' ? raw.parties : {},
-      names: { a: 'عبد الله', b: 'سلمى', ...(raw.names || {}) }
+      ownerIps: Array.isArray(raw.ownerIps) ? raw.ownerIps : []
     };
   } catch (e) {
-    return { requests: [], parties: {}, names: { a: 'عبد الله', b: 'سلمى' } };
+    return { requests: [], ownerIps: [] };
   }
 }
 
@@ -98,83 +110,80 @@ function readCookie(req, name) {
   return '';
 }
 
-function isParty(v) {
-  return v === 'a' || v === 'b' || /^guest-\d+$/.test(v || '');
-}
-
-// يعرف الطرف: الكوكي الأول، وبعده الـ IP، ولو جديد يسجّله
-function identify(req, res) {
-  const db = loadDb();
-  const ip = clientIp(req);
-  const cookieParty = readCookie(req, COOKIE);
-  let party = null;
-
-  const usableIp = ip && ip !== 'unknown' && !isPrivateIp(ip);
-
-  if (isParty(cookieParty)) {
-    party = cookieParty;
-    if (usableIp && !db.parties[ip]) db.parties[ip] = party;
-  } else if (usableIp && db.parties[ip]) {
-    party = db.parties[ip];
-  } else {
-    const taken = Object.values(db.parties);
-    if (!taken.includes('a')) party = 'a';
-    else if (!taken.includes('b')) party = 'b';
-    else {
-      let n = 3;
-      while (taken.includes('guest-' + n)) n++;
-      party = 'guest-' + n;
-    }
-    if (usableIp) db.parties[ip] = party;
-  }
-
-  saveDb(db);
-  res.cookie(COOKIE, party, {
+function setOwnerCookies(res) {
+  res.cookie(COOKIE_OWNER, '1', {
+    maxAge: 1000 * 60 * 60 * 24 * 365,
+    httpOnly: true,
+    sameSite: 'lax'
+  });
+  res.cookie(COOKIE_PARTY, 'a', {
     maxAge: 1000 * 60 * 60 * 24 * 365,
     httpOnly: false,
     sameSite: 'lax'
   });
-
-  return { db, party, ip };
 }
 
-function partyName(db, party) {
-  if (party === 'a') return db.names.a;
-  if (party === 'b') return db.names.b;
-  return 'زائر';
+// يعرف مين اللي داخل: المالك (IP أو كوكي أو رابط سري) ولا الطرف التاني
+function identify(req, res) {
+  const db = loadDb();
+  const ip = clientIp(req);
+  const usableIp = !!ip && ip !== 'unknown' && !isPrivateIp(ip);
+
+  let owner = false;
+  if (readCookie(req, COOKIE_OWNER) === '1') owner = true;
+  else if (readCookie(req, COOKIE_PARTY) === 'a') owner = true; // كوكي النسخة القديمة
+  else if (usableIp && (ENV_OWNER_IPS.includes(ip) || db.ownerIps.includes(ip))) owner = true;
+
+  if (owner) {
+    setOwnerCookies(res);
+    if (usableIp && !db.ownerIps.includes(ip)) {
+      db.ownerIps.push(ip);
+      saveDb(db);
+    }
+  }
+
+  // معرّف ثابت لصاحب الجهاز (للطلبات)
+  let uid = readCookie(req, COOKIE_UID);
+  if (!/^[a-f0-9]{10,24}$/.test(uid || '')) uid = crypto.randomBytes(8).toString('hex');
+  res.cookie(COOKIE_UID, uid, {
+    maxAge: 1000 * 60 * 60 * 24 * 365,
+    httpOnly: true,
+    sameSite: 'lax'
+  });
+
+  return { db, ip, owner, role: owner ? 'owner' : 'other', uid };
 }
 
 /* ---------- الهوية ---------- */
 
 app.get('/api/me', (req, res) => {
-  const { db, party } = identify(req, res);
-  res.json({
-    party,
-    name: partyName(db, party),
-    names: db.names,
-    isGuest: party.startsWith('guest-')
-  });
+  const { owner, uid } = identify(req, res);
+  res.json({ role: owner ? 'owner' : 'other', isOwner: owner, uid });
 });
 
-app.post('/api/names', (req, res) => {
-  const { db } = identify(req, res);
-  const b = req.body || {};
-  db.names = {
-    a: clean(b.a, 30) || db.names.a,
-    b: clean(b.b, 30) || db.names.b
-  };
-  saveDb(db);
-  res.json({ ok: true, names: db.names });
+/* ---------- رابط الدخول السري للمالك ---------- */
+
+app.get('/gate/:key', (req, res) => {
+  if (req.params.key !== GATE_KEY) return res.status(404).send('Not found');
+  const db = loadDb();
+  const ip = clientIp(req);
+  if (ip && ip !== 'unknown' && !isPrivateIp(ip) && !db.ownerIps.includes(ip)) {
+    db.ownerIps.push(ip);
+    saveDb(db);
+  }
+  setOwnerCookies(res);
+  res.redirect('/');
 });
 
 /* ---------- الطلبات ---------- */
 
 app.post('/api/requests', (req, res) => {
-  const { db, party } = identify(req, res);
+  const { db, role, uid } = identify(req, res);
   const b = req.body || {};
 
   const requester = {
-    party,
+    uid,
+    role,
     name: clean(b.requester && b.requester.name, 60),
     signature: cleanSignature(b.requester && b.requester.signature)
   };
@@ -188,9 +197,9 @@ app.post('/api/requests', (req, res) => {
     id: makeId(),
     createdAt: new Date().toISOString(),
     status: 'pending',
-    version: party === 'b' ? 'A' : 'B',
+    version: role === 'owner' ? 'B' : 'A',
     requester,
-    approver: { party: null, name: '', signature: '' },
+    approver: { role: null, name: '', signature: '' },
     permit,
     sealedAt: null,
     rejectNote: ''
@@ -200,37 +209,35 @@ app.post('/api/requests', (req, res) => {
   res.json({ ok: true, id: item.id, version: item.version });
 });
 
+// المالك يشوف كل الطلبات. الطرف التاني يشوف طلباته هو بس.
 app.get('/api/requests', (req, res) => {
-  const { db, party } = identify(req, res);
-  const guest = party.startsWith('guest-');
-  const list = guest
-    ? db.requests.filter((r) => r.requester.party === party)
-    : db.requests;
+  const { db, owner, uid } = identify(req, res);
+  const list = owner ? db.requests : db.requests.filter((r) => r.requester.uid === uid);
   res.json(list);
 });
 
 app.get('/api/requests/:id', (req, res) => {
-  const { db, party } = identify(req, res);
+  const { db, owner, uid } = identify(req, res);
   const item = db.requests.find((r) => r.id === req.params.id.toUpperCase());
   if (!item) return res.status(404).json({ error: 'الطلب مش موجود' });
-  if (party.startsWith('guest-') && item.requester.party !== party) {
+  if (!owner && item.requester.uid !== uid) {
     return res.status(404).json({ error: 'الطلب مش موجود' });
   }
   res.json(item);
 });
 
 app.post('/api/requests/:id/approve', (req, res) => {
-  const { db, party } = identify(req, res);
-  if (party.startsWith('guest-')) return res.status(403).json({ error: 'الزوار ميعرفوش يوافقوا' });
+  const { db, owner, uid } = identify(req, res);
+  if (!owner) return res.status(403).json({ error: 'الموافقة للمالك بس' });
 
   const item = db.requests.find((r) => r.id === req.params.id.toUpperCase());
   if (!item) return res.status(404).json({ error: 'الطلب مش موجود' });
   if (item.status === 'approved') return res.status(409).json({ error: 'الطلب مختوم خلاص' });
-  if (item.requester.party === party) return res.status(403).json({ error: 'مينفعش توافق على طلبك' });
+  if (item.requester.uid === uid) return res.status(403).json({ error: 'مينفعش توافق على طلبك' });
 
   const b = req.body || {};
   const approver = {
-    party,
+    role: 'owner',
     name: clean(b.approver && b.approver.name, 60),
     signature: cleanSignature(b.approver && b.approver.signature)
   };
@@ -245,12 +252,12 @@ app.post('/api/requests/:id/approve', (req, res) => {
 });
 
 app.post('/api/requests/:id/reject', (req, res) => {
-  const { db, party } = identify(req, res);
-  if (party.startsWith('guest-')) return res.status(403).json({ error: 'الزوار ميعرفوش يوافقوا' });
+  const { db, owner, uid } = identify(req, res);
+  if (!owner) return res.status(403).json({ error: 'الرفض للمالك بس' });
 
   const item = db.requests.find((r) => r.id === req.params.id.toUpperCase());
   if (!item) return res.status(404).json({ error: 'الطلب مش موجود' });
-  if (item.requester.party === party) return res.status(403).json({ error: 'مينفعش ترفض طلبك' });
+  if (item.requester.uid === uid) return res.status(403).json({ error: 'مينفعش ترفض طلبك' });
 
   item.status = 'rejected';
   item.rejectNote = clean(req.body && req.body.note, 200);
@@ -259,7 +266,7 @@ app.post('/api/requests/:id/reject', (req, res) => {
 });
 
 // روابط قديمة
-app.get('/admin', (req, res) => res.redirect('/#list'));
+app.get('/admin', (req, res) => res.redirect('/'));
 app.get('/r/:id', (req, res) => res.redirect('/?req=' + encodeURIComponent(req.params.id)));
 
 app.listen(PORT, () => {
