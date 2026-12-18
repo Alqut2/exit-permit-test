@@ -71,6 +71,17 @@ function cleanPermit(p) {
   };
 }
 
+function isPrivateIp(ip) {
+  if (!ip) return true;
+  const v = ip.replace(/^::ffff:/, '');
+  if (v === '::1' || v === 'localhost') return true;
+  if (/^127\./.test(v)) return true;
+  if (/^10\./.test(v)) return true;
+  if (/^192\.168\./.test(v)) return true;
+  if (/^172\.(1[6-9]|2\d|3[01])\./.test(v)) return true;
+  return false;
+}
+
 function clientIp(req) {
   const xff = req.headers['x-forwarded-for'];
   if (typeof xff === 'string' && xff.length) return xff.split(',')[0].trim();
@@ -98,10 +109,12 @@ function identify(req, res) {
   const cookieParty = readCookie(req, COOKIE);
   let party = null;
 
+  const usableIp = ip && ip !== 'unknown' && !isPrivateIp(ip);
+
   if (isParty(cookieParty)) {
     party = cookieParty;
-    if (ip !== 'unknown' && !db.parties[ip]) db.parties[ip] = party;
-  } else if (db.parties[ip]) {
+    if (usableIp && !db.parties[ip]) db.parties[ip] = party;
+  } else if (usableIp && db.parties[ip]) {
     party = db.parties[ip];
   } else {
     const taken = Object.values(db.parties);
@@ -112,7 +125,7 @@ function identify(req, res) {
       while (taken.includes('guest-' + n)) n++;
       party = 'guest-' + n;
     }
-    if (ip !== 'unknown') db.parties[ip] = party;
+    if (usableIp) db.parties[ip] = party;
   }
 
   saveDb(db);
