@@ -245,10 +245,14 @@ function isPrivateIp(ip) {
 }
 
 function clientIp(req) {
-  // آخر عنوان في السلسلة هو اللي حطه بروكسي الاستضافة (Render)، والباقي ممكن يكون متزوّر
+  // بنمشي على سلسلة x-forwarded-for من الآخر للأول وناخد أول عنوان عام (مش داخلي).
+  // اللي بيحطهم بروكسي الاستضافة بيكونوا في الآخر، وأي حاجة قبلهم ممكن تكون متزوّرة.
   const xff = req.headers['x-forwarded-for'];
   if (typeof xff === 'string' && xff.length) {
     const parts = xff.split(',').map((s) => s.trim()).filter(Boolean);
+    for (let i = parts.length - 1; i >= 0; i--) {
+      if (!isPrivateIp(parts[i])) return parts[i];
+    }
     if (parts.length) return parts[parts.length - 1];
   }
   return (req.socket && req.socket.remoteAddress) || 'unknown';
